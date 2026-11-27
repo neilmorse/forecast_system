@@ -22,3 +22,13 @@ nacos:
 
 server:
   port: ${SERVER_PORT:8082}
+
+authorization:
+  client:
+    url: ${AUTHORIZATION_SERVICE_URL}
+    key-store: ${AUTHORIZATION_CLIENT_KEY_STORE}
+    key-store-password: ${AUTHORIZATION_CLIENT_KEY_STORE_PASSWORD}
+    trust-store: ${AUTHORIZATION_CLIENT_TRUST_STORE}
+    trust-store-password: ${AUTHORIZATION_CLIENT_TRUST_STORE_PASSWORD}
+    connect-timeout-millis: 2000
+    read-timeout-millis: 3000

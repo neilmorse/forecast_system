@@ -110,7 +110,12 @@ services:
       DB_PASSWORD: ${DATA_DB_PASSWORD:?set DATA_DB_PASSWORD}
       JWT_PUBLIC_KEY_FILE: /run/secrets/jwt-public-key
       MULTIPART_TEMP_DIR: /run/multipart
-    secrets: [jwt-public-key]
+      AUTHORIZATION_SERVICE_URL: https://user-service:8443
+      AUTHORIZATION_CLIENT_KEY_STORE: /run/secrets/data-authorization-key-store
+      AUTHORIZATION_CLIENT_KEY_STORE_PASSWORD: ${AUTHORIZATION_CLIENT_KEY_STORE_PASSWORD:?set AUTHORIZATION_CLIENT_KEY_STORE_PASSWORD}
+      AUTHORIZATION_CLIENT_TRUST_STORE: /run/secrets/data-authorization-trust-store
+      AUTHORIZATION_CLIENT_TRUST_STORE_PASSWORD: ${AUTHORIZATION_CLIENT_TRUST_STORE_PASSWORD:?set AUTHORIZATION_CLIENT_TRUST_STORE_PASSWORD}
+    secrets: [jwt-public-key, data-authorization-key-store, data-authorization-trust-store]
     volumes:
       - type: bind
         source: ../backend/data-service/target/data-service.jar
@@ -159,3 +164,7 @@ secrets:
     file: ${AUTHORIZATION_TLS_KEY_STORE_FILE:?set AUTHORIZATION_TLS_KEY_STORE_FILE}
   user-authorization-trust-store:
     file: ${AUTHORIZATION_TLS_TRUST_STORE_FILE:?set AUTHORIZATION_TLS_TRUST_STORE_FILE}
+  data-authorization-key-store:
+    file: ${AUTHORIZATION_CLIENT_KEY_STORE_FILE:?set AUTHORIZATION_CLIENT_KEY_STORE_FILE}
+  data-authorization-trust-store:
+    file: ${AUTHORIZATION_CLIENT_TRUST_STORE_FILE:?set AUTHORIZATION_CLIENT_TRUST_STORE_FILE}

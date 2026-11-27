@@ -84,7 +84,7 @@
 | 两个业务服务连接错误业务库 | 凭据有效但连接对方业务库时均可启动。 | 两个进程均非零退出，报告预期与实际库名，未注册。 |
 | Maven 结果 | `Tests run: 7, Failures: 7, Errors: 0, Skipped: 0`，`BUILD FAILURE`。 | `Tests run: 7, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`。 |
 
-复跑时启动独立的 Nacos 和 MySQL，初始化 Nacos 鉴权并从部署环境导入 `NACOS_USERNAME`、`NACOS_PASSWORD`、`USER_DB_PASSWORD`、`DATA_DB_PASSWORD`、`REDIS_PASSWORD`。从 T011 起，用户服务子进程通过 `JWT_PRIVATE_KEY_FILE` 读取临时测试签名密钥。宿主机测试可用临时 Compose 覆盖将 Nacos 和 MySQL 接入 `ingress` 网络，并将 HTTP、gRPC 和 MySQL 端口仅映射到回环地址。Nacos gRPC 的宿主机端口须比 HTTP 大 1000。测试自动创建独立的 Nacos 分组和配置。 [Nacos 2.5 鉴权说明](https://nacos.io/docs/v2.5/manual/admin/auth/)
+复跑时启动独立的 Nacos 和 MySQL，初始化 Nacos 鉴权并从部署环境导入 `NACOS_USERNAME`、`NACOS_PASSWORD`、`USER_DB_PASSWORD`、`DATA_DB_PASSWORD`、`REDIS_PASSWORD`。用户服务子进程通过 `JWT_PRIVATE_KEY_FILE` 读取临时测试签名密钥。网关和数据服务还需要配置 JWT 公钥及下文 T016–T019 所列的数据服务 TLS 参数。宿主机测试可用临时 Compose 覆盖将 Nacos 和 MySQL 接入 `ingress` 网络，并将 HTTP、gRPC 和 MySQL 端口仅映射到回环地址。Nacos gRPC 的宿主机端口须比 HTTP 大 1000。测试自动创建独立的 Nacos 分组和配置。 [Nacos 2.5 鉴权说明](https://nacos.io/docs/v2.5/manual/admin/auth/)
 
 ```bash
 export NACOS_TEST_SERVER_ADDR=127.0.0.1:18848
@@ -206,21 +206,34 @@ docker compose -f deploy/compose.yaml exec -T mysql \
 
 Compose 内部授权入口为 `https://user-service:8443/internal/authorizations/check`。通过 `AUTHORIZATION_TLS_KEY_STORE_FILE`、`AUTHORIZATION_TLS_TRUST_STORE_FILE` 注入 PKCS#12 文件，并通过对应的 `AUTHORIZATION_TLS_KEY_STORE_PASSWORD`、`AUTHORIZATION_TLS_TRUST_STORE_PASSWORD` 注入口令。服务端证书匹配 `user-service`，受信客户端叶证书的 DNS SAN 匹配 `data-service`。请求的 `scopeId` 使用字符串，`action` 为 `UPLOAD`、`PREVIEW`、`CONFIRM`、`SUBMIT` 或 `QUERY_RESULT`。
 
-- [ ] T016 [REQ-01] [AC-25] [ARCH-04] [ARCH-06] [Phase 2] [Size: M] **红灯** 编写公开路由与 JWT 边界的失败测试。用 WebTestClient 验证登录及合法请求转发、无效签名/签发者/受众/有效期、内部路径隔离、客户端身份头清除和写请求不自动重放。
+- [x] T016 [REQ-01] [AC-25] [ARCH-04] [ARCH-06] [Phase 2] [Size: M] **红灯** 编写公开路由与 JWT 边界的失败测试。用 WebTestClient 验证登录及合法请求转发、无效签名/签发者/受众/有效期、内部路径隔离、客户端身份头清除和写请求不自动重放。
   - 依赖：T007、T013。主要文件：`backend/gateway-service/src/test/java/com/yt/gateway/security/PublicRoutesTest.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl gateway-service -Dtest=PublicRoutesTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-25；`plan.md` §3 REST 路由、§4 身份与服务信任。
 
-- [ ] T017 [REQ-01] [AC-25] [ARCH-04] [ARCH-06] [Phase 2] [Size: M] **绿灯** 实现发现驱动的白名单路由和 JWT 校验，保留 /api 与 Bearer 头，清除外来身份转发头。
+- [x] T017 [REQ-01] [AC-25] [ARCH-04] [ARCH-06] [Phase 2] [Size: M] **绿灯** 实现发现驱动的白名单路由和 JWT 校验，保留 /api 与 Bearer 头，清除外来身份转发头。
   - 依赖：T016。主要文件：`backend/gateway-service/src/main/java/com/yt/gateway/security/GatewaySecurity.java`、`backend/gateway-service/src/main/java/com/yt/gateway/config/PublicRoutes.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl gateway-service -Dtest=PublicRoutesTest test`。完成判据：合法请求仅到预期下游，未认证请求返回 401，内部路径不可从公开入口到达。来源：`spec.md` AC-25；`plan.md` §3 REST 路由、§4 身份与服务信任。
 
-- [ ] T018 [REQ-01] [REQ-02] [AC-25] [ARCH-04] [ARCH-08] [Phase 2] [Size: M] **红灯** 编写数据服务身份校验与权限调用的失败测试。验证本服务 JWT 签名、签发者、受众、有效期及带超时的 mTLS 调用；断言原 JWT、scopeId、action，覆盖 204、401、403、超时和断连。
+- [x] T018 [REQ-01] [REQ-02] [AC-25] [ARCH-04] [ARCH-08] [Phase 2] [Size: M] **红灯** 编写数据服务身份校验与权限调用的失败测试。验证本服务 JWT 签名、签发者、受众、有效期及带超时的 mTLS 调用；断言原 JWT、scopeId、action，覆盖 204、401、403、超时和断连。
   - 依赖：T015、T007。主要文件：`backend/data-service/src/test/java/com/yt/data/security/AuthorizationClientTest.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=AuthorizationClientTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-25；`plan.md` §2 事务与并发、§3 REST 路由、§4 身份与服务信任。
 
-- [ ] T019 [REQ-01] [REQ-02] [AC-25] [ARCH-04] [ARCH-08] [Phase 2] [Size: M] **绿灯** 使用 Spring Security 验证令牌，以 RestTemplate 调用当前用户权限接口并保留拒绝或依赖失败语义。
+- [x] T019 [REQ-01] [REQ-02] [AC-25] [ARCH-04] [ARCH-08] [Phase 2] [Size: M] **绿灯** 使用 Spring Security 验证令牌，以 RestTemplate 调用当前用户权限接口并保留拒绝或依赖失败语义。
   - 依赖：T018。主要文件：`backend/data-service/src/main/java/com/yt/data/security/AuthorizationClient.java`、`backend/data-service/src/main/java/com/yt/data/security/DataServiceSecurity.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=AuthorizationClientTest test`。完成判据：权限故障产生 503 并阻止业务继续；数据服务不直接访问 user_db。来源：`spec.md` AC-25；`plan.md` §2 事务与并发、§3 REST 路由、§4 身份与服务信任。
+
+### T016–T019 验证证据
+
+| 检查 | 红灯实测 | 绿灯实测 |
+| --- | --- | --- |
+| `PublicRoutesTest` | 28 项中 21 项断言失败，0 项执行错误。公开登录实际返回 `403`，合法转发实际返回 `401` 或 `403`。 | 28 项通过。合成发现实例接收原 `/api` 路径、查询参数及 Bearer JWT。非白名单路径无下游调用，非法令牌返回 `401`，伪造身份头被清除，提交遇上游 `503` 或断连均只发送一次。 |
+| `AuthorizationClientTest` | 14 项断言失败，0 项执行错误。原过滤链返回 `403`，无内部授权请求。 | 14 项通过。真实 TLS 对端核验 `data-service` 客户端证书，收到原 JWT、字符串 `scopeId` 和 `action`。MockMvc 的提交探针仅在上游 `204` 时继续，`401/403` 原样保留，超时、断连及非预期状态返回 `503`。 |
+
+合成发现与提交探针仅在各自测试配置中启用。隔离配置后，用实现前基线复跑红灯，并以相同测试文件验证绿灯。`PublicRoutesTest.java` 的 SHA-256 为 `cc18192bcf037b5133e6e1941d66f65ad816d16acc4dd8df01e1dfe73ca2f7d7`，`AuthorizationClientTest.java` 为 `0ec0643be8b8eec4852cf3511415cc0240edeb0f07638f19864c7ba5de38ff71`。
+
+使用 JDK `1.8.0_514`、Maven Wrapper `3.9.16`、启用鉴权的 Nacos `2.5.5` 与独立 MySQL `8.4.13` 运行 `./backend/mvnw -f backend/pom.xml verify`。完整 Maven reactor 共 126 项通过，0 项失败、0 项跳过，包含 7 项真实 Nacos 回归和 8 项真实 MySQL 持久化测试。
+
+网关和数据服务通过 `JWT_PUBLIC_KEY_FILE` 读取 X.509 PEM RSA 公钥，分别检查 RS256 签名、签发者 `user-service`、受众 `forcast-system` 和有效期。网关通过 Spring Cloud LoadBalancer 读取 T007 的 Nacos 发现快照。Compose 将数据服务的 `AUTHORIZATION_SERVICE_URL` 设为 `https://user-service:8443`，通过 `AUTHORIZATION_CLIENT_KEY_STORE_FILE`、`AUTHORIZATION_CLIENT_TRUST_STORE_FILE` 和对应的 `AUTHORIZATION_CLIENT_KEY_STORE_PASSWORD`、`AUTHORIZATION_CLIENT_TRUST_STORE_PASSWORD` 注入客户端 PKCS#12 文件及口令。直接启动时将库文件路径传给 `AUTHORIZATION_CLIENT_KEY_STORE` 和 `AUTHORIZATION_CLIENT_TRUST_STORE`。客户端默认连接超时 2 秒，响应读取超时 3 秒。Compose 配置检查通过。
 
 - [ ] T020 [REQ-01] [REQ-02] [AC-24] [AC-25] [ARCH-02] [Phase 2] [Size: S] **红灯** 编写来源用途与字段投影的失败测试。以预置来源检查取得、留存、展示的不同许可；输入许可技能和联系信息，断言可存、可展示字段及脱敏片段。
   - 依赖：T004、T005。主要文件：`backend/data-service/src/test/java/com/yt/data/service/SourcePolicyTest.java`。

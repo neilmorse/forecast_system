@@ -8,6 +8,13 @@ spring:
   redis:
     host: ${REDIS_HOST:localhost}
     password: ${REDIS_PASSWORD}
+  cloud:
+    discovery:
+      reactive:
+        enabled: false
+    loadbalancer:
+      cache:
+        enabled: false
 
 nacos:
   server-addr: ${NACOS_SERVER_ADDR}
