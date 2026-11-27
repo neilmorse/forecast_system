@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.yt.user.mapper.UserAccessMapper">
+    <!-- Implements: [REQ-01] [AC-25], current account, roles, scopes and token revocation. -->
+    <resultMap id="userAccount" type="com.yt.user.mapper.UserAccessMapper$UserAccount" autoMapping="false">
+        <id property="id" column="id"/>
+        <result property="username" column="username"/>
+        <result property="passwordHash" column="password_hash"/>
+        <result property="status" column="status"/>
+    </resultMap>
+
+    <resultMap id="userAccess" type="com.yt.user.mapper.UserAccessMapper$UserAccess" autoMapping="false">
+        <id property="userId" column="user_id"/>
+        <result property="status" column="status"/>
+        <result property="tokenRevoked" column="token_revoked"/>
+        <collection property="roles" ofType="string" notNullColumn="role_code">
+            <id column="role_code" javaType="string"/>
+        </collection>
+        <collection property="scopes" ofType="com.yt.user.mapper.UserAccessMapper$AuthorizationScope" notNullColumn="scope_id">
+            <id property="id" column="scope_id"/>
+            <result property="label" column="scope_label"/>
+        </collection>
+    </resultMap>
+
+    <select id="findAccountByUsername" resultMap="userAccount" flushCache="true" useCache="false">
+        SELECT id, username, password_hash, status
+        FROM user_account
+        WHERE username = #{username}
+    </select>
+
+    <sql id="accessColumns">
+        account.id AS user_id, account.status, role.role_code, scope.id AS scope_id, scope.label AS scope_label
+    </sql>
+
+    <sql id="accessBySubject">
+        FROM user_account account
+        LEFT JOIN user_role role ON role.user_id = account.id
+        LEFT JOIN scope_grant grant_entry ON grant_entry.user_id = account.id
+        LEFT JOIN auth_scope scope ON scope.id = grant_entry.scope_id
+        WHERE account.id = #{userId}
+        ORDER BY role.role_code, scope.id
+    </sql>
+
+    <select id="findUserAccessBySubject" resultMap="userAccess" flushCache="true" useCache="false">
+        SELECT <include refid="accessColumns"/>, FALSE AS token_revoked
+        <include refid="accessBySubject"/>
+    </select>
+
+    <select id="findUserAccessByToken" resultMap="userAccess" flushCache="true" useCache="false">
+        SELECT <include refid="accessColumns"/>,
+            EXISTS (SELECT 1 FROM revoked_token WHERE token_id = #{tokenId,jdbcType=VARBINARY}) AS token_revoked
+        <include refid="accessBySubject"/>
+    </select>
+</mapper>

@@ -1,0 +1,20 @@
+spring:
+  application:
+    name: gateway-service
+  main:
+    web-application-type: reactive
+  autoconfigure:
+    exclude: org.springframework.boot.autoconfigure.security.reactive.ReactiveUserDetailsServiceAutoConfiguration
+  redis:
+    host: ${REDIS_HOST:localhost}
+    password: ${REDIS_PASSWORD}
+
+nacos:
+  server-addr: ${NACOS_SERVER_ADDR}
+  username: ${NACOS_USERNAME}
+  password: ${NACOS_PASSWORD}
+  group: ${NACOS_GROUP:DEFAULT_GROUP}
+  instance-ip: ${NACOS_INSTANCE_IP:}
+
+server:
+  port: ${SERVER_PORT:8080}

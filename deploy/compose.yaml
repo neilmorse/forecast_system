@@ -1,0 +1,152 @@
+x-java-service: &java-service
+  image: eclipse-temurin:8-jre-jammy
+  command: [java, -jar, /app/service.jar]
+  networks: [backend]
+
+x-java-environment: &java-environment
+  SERVER_PORT: "8080"
+  NACOS_SERVER_ADDR: nacos:8848
+  NACOS_GROUP: ${NACOS_GROUP:-DEFAULT_GROUP}
+  NACOS_USERNAME: ${NACOS_USERNAME:?set NACOS_USERNAME}
+  NACOS_PASSWORD: ${NACOS_PASSWORD:?set NACOS_PASSWORD}
+
+services:
+  mysql:
+    image: mysql:8.4
+    command: [--default-storage-engine=InnoDB]
+    environment:
+      MYSQL_ROOT_HOST: localhost
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD}
+      USER_DB_PASSWORD: ${USER_DB_PASSWORD:?set USER_DB_PASSWORD}
+      DATA_DB_PASSWORD: ${DATA_DB_PASSWORD:?set DATA_DB_PASSWORD}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./mysql/init-databases.sh:/docker-entrypoint-initdb.d/10-databases.sh:ro
+    healthcheck:
+      test: [CMD-SHELL, 'MYSQL_PWD="$$USER_DB_PASSWORD" mysql -h 127.0.0.1 -u user_service -D user_db -Nse "SELECT 1"']
+      interval: 3s
+      timeout: 5s
+      retries: 30
+    networks: [backend]
+
+  nacos:
+    image: nacos/nacos-server:v2.5.5
+    environment:
+      MODE: standalone
+      JVM_XMS: 256m
+      JVM_XMX: 512m
+      JVM_XMN: 128m
+      NACOS_AUTH_ENABLE: "true"
+      NACOS_AUTH_TOKEN: ${NACOS_AUTH_TOKEN:?set NACOS_AUTH_TOKEN}
+      NACOS_AUTH_IDENTITY_KEY: ${NACOS_AUTH_IDENTITY_KEY:?set NACOS_AUTH_IDENTITY_KEY}
+      NACOS_AUTH_IDENTITY_VALUE: ${NACOS_AUTH_IDENTITY_VALUE:?set NACOS_AUTH_IDENTITY_VALUE}
+    healthcheck:
+      test: [CMD, curl, -fsS, http://localhost:8848/nacos/v1/console/health/readiness]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+    networks: [backend]
+
+  redis:
+    image: redis:7-alpine
+    command: [redis-server, --requirepass, '${REDIS_PASSWORD:?set REDIS_PASSWORD}']
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?set REDIS_PASSWORD}
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+    networks: [backend]
+
+  gateway-service:
+    <<: *java-service
+    environment:
+      <<: *java-environment
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD}
+      JWT_PUBLIC_KEY_FILE: /run/secrets/jwt-public-key
+    secrets: [jwt-public-key]
+    volumes:
+      - type: bind
+        source: ../backend/gateway-service/target/gateway-service.jar
+        target: /app/service.jar
+        read_only: true
+        bind: {create_host_path: false}
+    depends_on:
+      nacos: {condition: service_healthy}
+      redis: {condition: service_healthy}
+
+  user-service:
+    <<: *java-service
+    environment:
+      <<: *java-environment
+      DB_HOST: mysql
+      DB_USERNAME: user_service
+      DB_PASSWORD: ${USER_DB_PASSWORD:?set USER_DB_PASSWORD}
+      JWT_PRIVATE_KEY_FILE: /run/secrets/jwt-private-key
+    secrets: [jwt-private-key]
+    volumes:
+      - type: bind
+        source: ../backend/user-service/target/user-service.jar
+        target: /app/service.jar
+        read_only: true
+        bind: {create_host_path: false}
+    depends_on:
+      mysql: {condition: service_healthy}
+      nacos: {condition: service_healthy}
+
+  data-service:
+    <<: *java-service
+    environment:
+      <<: *java-environment
+      DB_HOST: mysql
+      DB_USERNAME: data_service
+      DB_PASSWORD: ${DATA_DB_PASSWORD:?set DATA_DB_PASSWORD}
+      JWT_PUBLIC_KEY_FILE: /run/secrets/jwt-public-key
+      MULTIPART_TEMP_DIR: /run/multipart
+    secrets: [jwt-public-key]
+    volumes:
+      - type: bind
+        source: ../backend/data-service/target/data-service.jar
+        target: /app/service.jar
+        read_only: true
+        bind: {create_host_path: false}
+    tmpfs:
+      - /run/multipart:size=64m
+    depends_on:
+      mysql: {condition: service_healthy}
+      nacos: {condition: service_healthy}
+
+  nginx:
+    image: nginx:alpine
+    depends_on: [gateway-service]
+    ports:
+      - '127.0.0.1:${HTTPS_PORT:-8443}:443'
+    networks: [ingress, backend]
+    secrets: [nginx-certificate, nginx-private-key]
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - type: bind
+        source: ../frontend/dist
+        target: /usr/share/nginx/html
+        read_only: true
+        bind: {create_host_path: false}
+
+networks:
+  ingress:
+  backend:
+    internal: true
+
+volumes:
+  mysql-data:
+
+secrets:
+  nginx-certificate:
+    file: ${NGINX_CERT_FILE:?set NGINX_CERT_FILE}
+  nginx-private-key:
+    file: ${NGINX_KEY_FILE:?set NGINX_KEY_FILE}
+  jwt-public-key:
+    file: ${JWT_PUBLIC_KEY_FILE:?set JWT_PUBLIC_KEY_FILE}
+  jwt-private-key:
+    file: ${JWT_PRIVATE_KEY_FILE:?set JWT_PRIVATE_KEY_FILE}

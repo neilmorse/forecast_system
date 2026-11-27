@@ -1,0 +1,24 @@
+spring:
+  application:
+    name: data-service
+  main:
+    web-application-type: servlet
+  autoconfigure:
+    exclude: org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
+  datasource:
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/data_db
+    username: ${DB_USERNAME:data_service}
+    password: ${DB_PASSWORD}
+  servlet:
+    multipart:
+      location: ${MULTIPART_TEMP_DIR:${java.io.tmpdir}}
+
+nacos:
+  server-addr: ${NACOS_SERVER_ADDR}
+  username: ${NACOS_USERNAME}
+  password: ${NACOS_PASSWORD}
+  group: ${NACOS_GROUP:DEFAULT_GROUP}
+  instance-ip: ${NACOS_INSTANCE_IP:}
+
+server:
+  port: ${SERVER_PORT:8082}
