@@ -51,4 +51,12 @@
             EXISTS (SELECT 1 FROM revoked_token WHERE token_id = #{tokenId,jdbcType=VARBINARY}) AS token_revoked
         <include refid="accessBySubject"/>
     </select>
+
+    <!-- Implements: [REQ-01] [AC-25], persist revocation for the current active account. -->
+    <insert id="insertRevokedToken">
+        INSERT INTO revoked_token (token_id, user_id, expires_at)
+        SELECT #{tokenId,jdbcType=VARBINARY}, account.id, #{expiresAtUtc}
+        FROM user_account account
+        WHERE account.id = #{userId} AND account.status = 'ACTIVE'
+    </insert>
 </mapper>

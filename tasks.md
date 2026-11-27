@@ -84,7 +84,7 @@
 | 两个业务服务连接错误业务库 | 凭据有效但连接对方业务库时均可启动。 | 两个进程均非零退出，报告预期与实际库名，未注册。 |
 | Maven 结果 | `Tests run: 7, Failures: 7, Errors: 0, Skipped: 0`，`BUILD FAILURE`。 | `Tests run: 7, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`。 |
 
-复跑时启动独立的 Nacos 和 MySQL，初始化 Nacos 鉴权并从部署环境导入 `NACOS_USERNAME`、`NACOS_PASSWORD`、`USER_DB_PASSWORD`、`DATA_DB_PASSWORD`、`REDIS_PASSWORD`。宿主机测试可用临时 Compose 覆盖将 Nacos 和 MySQL 接入 `ingress` 网络，并将 HTTP、gRPC 和 MySQL 端口仅映射到回环地址。Nacos gRPC 的宿主机端口须比 HTTP 大 1000。测试自动创建独立的 Nacos 分组和配置。 [Nacos 2.5 鉴权说明](https://nacos.io/docs/v2.5/manual/admin/auth/)
+复跑时启动独立的 Nacos 和 MySQL，初始化 Nacos 鉴权并从部署环境导入 `NACOS_USERNAME`、`NACOS_PASSWORD`、`USER_DB_PASSWORD`、`DATA_DB_PASSWORD`、`REDIS_PASSWORD`。从 T011 起，用户服务子进程通过 `JWT_PRIVATE_KEY_FILE` 读取临时测试签名密钥。宿主机测试可用临时 Compose 覆盖将 Nacos 和 MySQL 接入 `ingress` 网络，并将 HTTP、gRPC 和 MySQL 端口仅映射到回环地址。Nacos gRPC 的宿主机端口须比 HTTP 大 1000。测试自动创建独立的 Nacos 分组和配置。 [Nacos 2.5 鉴权说明](https://nacos.io/docs/v2.5/manual/admin/auth/)
 
 ```bash
 export NACOS_TEST_SERVER_ADDR=127.0.0.1:18848
@@ -132,13 +132,32 @@ docker compose -f deploy/compose.yaml exec -T mysql \
 
 完整 Maven reactor 回归通过，17 项测试全部通过。真实 MySQL 验证了非法账号状态和角色（3819）、无父记录的范围授权（1452）及重复用户名（1062）均被拒绝。复验后五张表的行数均为 0。
 
-- [ ] T010 [REQ-01] [AC-25] [ARCH-04] [Phase 2] [Size: S] **红灯** 编写会话服务的失败测试。用固定测试密钥与 Clock 覆盖凭据成功/失败、到期、登出撤销及随后查询会话。
+- [x] T010 [REQ-01] [AC-25] [ARCH-04] [Phase 2] [Size: S] **红灯** 编写会话服务的失败测试。用固定测试密钥与 Clock 覆盖凭据成功/失败、到期、登出撤销及随后查询会话。
   - 依赖：T009。主要文件：`backend/user-service/src/test/java/com/yt/user/service/SessionServiceTest.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl user-service -Dtest=SessionServiceTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-25；`plan.md` §3 REST 路由、§4 身份与服务信任。
 
-- [ ] T011 [REQ-01] [AC-25] [ARCH-04] [Phase 2] [Size: M] **绿灯** 实现账号校验、短期 JWT 签发、按令牌 ID 撤销及会话范围查询。令牌包含服务端核验所需的签发者、受众、有效期和 ID。
+- [x] T011 [REQ-01] [AC-25] [ARCH-04] [Phase 2] [Size: M] **绿灯** 实现账号校验、短期 JWT 签发、按令牌 ID 撤销及会话范围查询。令牌包含服务端核验所需的签发者、受众、有效期和 ID。
   - 依赖：T010。主要文件：`backend/user-service/src/main/java/com/yt/user/service/SessionService.java`、`backend/user-service/src/main/java/com/yt/user/security/TokenService.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl user-service -Dtest=SessionServiceTest test`。完成判据：私钥仅由用户服务读取；会话反映当前身份和范围，已撤销或过期令牌被拒绝。来源：`spec.md` AC-25；`plan.md` §3 REST 路由、§4 身份与服务信任。
+
+### T010–T011 验证证据
+
+实际 JDK `1.8.0_514` 及 Maven Wrapper `3.9.16` 下运行。红灯先提供可编译的会话服务签名，测试用独立签名器和固定 RSA 密钥生成查询及登出令牌，并用 `Clock.fixed` 测量到期边界。红绿灯的 `SessionServiceTest.java` SHA-256 均为 `791ea48d9d3be40a9abebefa7ec412ab55a330564d75cdae39a832191b506ce8`，固定密钥也通过哈希一致性检查。JUnit 报告包含相同的 21 个用例。
+
+| 检查 | 红灯实测 | 绿灯实测 |
+| --- | --- | --- |
+| 凭据与 JWT 签发 | 正确凭据应建立会话，错误密码、未知或停用账号应收到相同认证错误，均命中未实现断言。 | 正确凭据签发的 RS256 JWT 可用公钥验证，签发者、受众、主体、签发时间、到期时间和令牌 ID 均通过断言，错误凭据被统一拒绝。 |
+| 到期和会话查询 | 到期前、边界、到期后及当前授权查询均命中未实现断言。 | 到期前可查询，到期时刻及之后拒绝。无效令牌先于持久化查询被拒绝，当前角色和范围重查可见，数据库异常显式传播。 |
+| 登出撤销 | 登出写入、再次使用和并发撤销场景均命中未实现断言。 | 写入令牌 ID 与原 UTC 到期时间，随后查询及再次登出被拒绝。重复撤销和写入前账号停用均被拒绝。 |
+| Maven 结果 | `Tests run: 21, Failures: 21, Errors: 0, Skipped: 0`，`BUILD FAILURE`。 | `Tests run: 21, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`。 |
+
+```bash
+./backend/mvnw -f backend/pom.xml -pl user-service -Dtest=SessionServiceTest test
+```
+
+用户服务通过 `JWT_PRIVATE_KEY_FILE` 读取部署注入的未加密 PKCS#8 RSA PEM 文件。当前签发者为 `user-service`，受众为 `forcast-system`，有效期为 15 分钟。固定合成密钥位于测试资源中，实际运行 JAR 的资源检查确认其中无测试密钥，启动烟测确认变量缺失时用户服务显式失败。
+
+完整 Maven reactor 回归通过，39 项测试全部通过。真实 MySQL 8.4.13 验证撤销语句保存了原 UTC 到期时间，重复令牌 ID 触发唯一键错误，停用或未知账号写入 0 行。真实 Nacos 2.5.5 回归复验了用户服务读取部署密钥后的正常启动和注册。
 
 - [ ] T012 [REQ-01] [AC-25] [ARCH-04] [ARCH-06] [Phase 2] [Size: S] **红灯** 编写会话 HTTP 契约的失败测试。用 MockMvc 核对 POST/GET/DELETE /api/session 的 200/200/204、非法结构 400、凭据或令牌无效 401、Bearer 类型、到期时间及禁止缓存。
   - 依赖：T011。主要文件：`backend/user-service/src/test/java/com/yt/user/controller/SessionControllerTest.java`、`tests/fixtures/contracts/session.json`、`backend/user-service/src/test/resources/application-test.yml`。

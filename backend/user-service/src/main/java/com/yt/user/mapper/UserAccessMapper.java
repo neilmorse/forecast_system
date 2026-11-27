@@ -3,6 +3,7 @@ package com.yt.user.mapper;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -14,6 +15,9 @@ public interface UserAccessMapper {
     Optional<UserAccess> findUserAccessBySubject(@Param("userId") long userId);
 
     Optional<UserAccess> findUserAccessByToken(@Param("userId") long userId, @Param("tokenId") byte[] tokenId);
+
+    int insertRevokedToken(@Param("userId") long userId, @Param("tokenId") byte[] tokenId,
+                           @Param("expiresAtUtc") LocalDateTime expiresAtUtc);
 
     final class UserAccount {
         private long id;

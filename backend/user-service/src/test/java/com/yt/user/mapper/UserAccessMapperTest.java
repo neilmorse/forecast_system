@@ -4,6 +4,7 @@ import com.yt.user.UserApplication;
 import com.yt.user.mapper.UserAccessMapper.AuthorizationScope;
 import com.yt.user.mapper.UserAccessMapper.UserAccess;
 import com.yt.user.mapper.UserAccessMapper.UserAccount;
+import com.yt.user.security.TokenService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -13,6 +14,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.support.EncodedResource;
 import org.springframework.jdbc.core.ConnectionCallback;
@@ -25,14 +28,17 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.sql.PreparedStatement;
+import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 
 @SpringBootTest(classes = UserApplication.class, webEnvironment = SpringBootTest.WebEnvironment.NONE,
         properties = "spring.main.web-application-type=none")
 @ActiveProfiles("test")
 @Transactional
+@MockBean(TokenService.class)
 @EnabledIfEnvironmentVariable(named = "USER_DB_TEST_URL", matches = ".+")
 class UserAccessMapperTest {
     private static final long ANALYST_A = 10101L;
@@ -141,6 +147,26 @@ class UserAccessMapperTest {
         assertThat(byToken(token("synthetic-token-a")).isTokenRevoked()).isFalse();
         assertThat(byToken(token("Synthetic-Token-A ")).isTokenRevoked()).isFalse();
         assertThat(mapper.findUserAccessByToken(99999L, tokenId)).isEmpty();
+    }
+
+    // Implements: [REQ-01] [AC-25] persist the active subject's original UTC expiration once per token ID.
+    @Test
+    @DisplayName("AC-25 撤销记录保留原 UTC 到期时间，拒绝重复令牌与非启用主体")
+    void writesRevocationOnceForAnActiveSubject() {
+        byte[] tokenId = token("Synthetic-Session-Revocation");
+        LocalDateTime expiresAt = LocalDateTime.parse("2026-11-27T06:15:00");
+
+        assertThat(mapper.insertRevokedToken(ANALYST_A, tokenId, expiresAt)).isOne();
+        assertThat(jdbc.queryForObject("SELECT expires_at FROM revoked_token WHERE token_id = ?",
+                LocalDateTime.class, tokenId)).isEqualTo(expiresAt);
+        assertThat(byToken(tokenId).isTokenRevoked()).isTrue();
+        assertThatThrownBy(() -> mapper.insertRevokedToken(ANALYST_A, tokenId, expiresAt))
+                .isInstanceOf(DuplicateKeyException.class);
+
+        assertThat(jdbc.update("UPDATE user_account SET status = 'DISABLED' WHERE id = ?", ANALYST_A)).isOne();
+        assertThat(mapper.insertRevokedToken(ANALYST_A, token("another-token"), expiresAt)).isZero();
+        assertThat(mapper.insertRevokedToken(99999L, token("unknown-subject-token"), expiresAt)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM revoked_token", Integer.class)).isOne();
     }
 
     // Implements: [REQ-01] [AC-25] current role and scope rows remain distinct after authorization changes.
