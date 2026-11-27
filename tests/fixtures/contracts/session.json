@@ -1,0 +1,16 @@
+{
+  "loginRequest": {
+    "username": "synthetic-analyst-a",
+    "password": "synthetic-session-password"
+  },
+  "loginResponse": {
+    "accessToken": "synthetic-session-token",
+    "tokenType": "Bearer",
+    "expiresAt": "2026-11-27T06:15:00Z",
+    "session": {
+      "userId": "10101",
+      "roles": ["DATA_ANALYST"],
+      "scopes": [{ "id": "101", "label": "合成授权范围甲" }]
+    }
+  }
+}

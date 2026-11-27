@@ -159,9 +159,25 @@ docker compose -f deploy/compose.yaml exec -T mysql \
 
 完整 Maven reactor 回归通过，39 项测试全部通过。真实 MySQL 8.4.13 验证撤销语句保存了原 UTC 到期时间，重复令牌 ID 触发唯一键错误，停用或未知账号写入 0 行。真实 Nacos 2.5.5 回归复验了用户服务读取部署密钥后的正常启动和注册。
 
-- [ ] T012 [REQ-01] [AC-25] [ARCH-04] [ARCH-06] [Phase 2] [Size: S] **红灯** 编写会话 HTTP 契约的失败测试。用 MockMvc 核对 POST/GET/DELETE /api/session 的 200/200/204、非法结构 400、凭据或令牌无效 401、Bearer 类型、到期时间及禁止缓存。
+- [x] T012 [REQ-01] [AC-25] [ARCH-04] [ARCH-06] [Phase 2] [Size: S] **红灯** 编写会话 HTTP 契约的失败测试。用 MockMvc 核对 POST/GET/DELETE /api/session 的 200/200/204、非法结构 400、凭据或令牌无效 401、Bearer 类型、到期时间及禁止缓存。
   - 依赖：T011。主要文件：`backend/user-service/src/test/java/com/yt/user/controller/SessionControllerTest.java`、`tests/fixtures/contracts/session.json`、`backend/user-service/src/test/resources/application-test.yml`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl user-service -Dtest=SessionControllerTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-25；`plan.md` §3 REST 路由、核心 DTO 与错误语义。
+
+### T012 验证证据
+
+实际 JDK `1.8.0_514`、Maven Wrapper `3.9.16` 下运行 `SessionControllerTest`。MockMvc 使用 MVC 和 Spring Security 过滤链，以 Mapper 替身提供合成授权，复用 T011 的固定签名密钥和时钟。登录请求与成功响应共用 `tests/fixtures/contracts/session.json`，GET 的期望体复用其中的 `loginResponse.session`。测试在状态正确后继续断言 Bearer、到期时间、字符串标识、`Cache-Control: no-store`、登出空响应及同一令牌随后被拒绝。
+
+| 输入 | 期望状态 | 红灯实际 |
+| --- | --- | --- |
+| 正确凭据 `POST /api/session` | `200` | `403` |
+| 有效 Bearer `GET /api/session` | `200` | `401` |
+| 有效 Bearer `DELETE /api/session` | `204` | `403` |
+| `POST` JSON 缺字段、类型错误或语法错误，共四例 | `400` | 四例均 `403` |
+| `POST` 结构合法、密码错误 | `401` | `403` |
+| `DELETE` 缺少、携带无效或已过期的令牌，共三例 | `401` | 三例均 `403` |
+| `GET` 缺少、携带无效或已过期的令牌，共三例 | `401` 且禁止缓存 | 三例通过 |
+
+定向测试为 `Tests run: 14, Failures: 11, Errors: 0, Skipped: 0`，`BUILD FAILURE`。11 项失败均位于 HTTP 状态断言。`SessionControllerTest.java` 的 SHA-256 为 `a045a1664fecb1ac1c5ccffc6590838929025d808b2ce7051bfbd43442382fec`，供 T013 复跑核对。现有 `SessionServiceTest` 单独复跑，21 项全部通过。
 
 - [ ] T013 [REQ-01] [AC-25] [ARCH-04] [ARCH-06] [Phase 2] [Size: M] **绿灯** 按共享 JSON 样例实现三个会话路由、无缓存响应和安全映射。
   - 依赖：T012。主要文件：`backend/user-service/src/main/java/com/yt/user/controller/SessionController.java`、`backend/user-service/src/main/java/com/yt/user/controller/SessionDtoMapper.java`、`backend/user-service/src/main/java/com/yt/user/security/SessionSecurity.java`。
