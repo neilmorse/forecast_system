@@ -64,10 +64,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(includeFilters = {
+@WebMvcTest(controllers = SessionController.class, includeFilters = {
         @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE, classes = SessionService.class),
         @ComponentScan.Filter(type = FilterType.REGEX,
-                pattern = {"com\\.yt\\.user\\.controller\\..*", "com\\.yt\\.user\\.security\\.SessionSecurity"})
+                pattern = {"com\\.yt\\.user\\.controller\\.SessionDtoMapperImpl", "com\\.yt\\.user\\.security\\.SessionSecurity"})
 })
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 class SessionControllerTest {

@@ -85,7 +85,12 @@ services:
       DB_USERNAME: user_service
       DB_PASSWORD: ${USER_DB_PASSWORD:?set USER_DB_PASSWORD}
       JWT_PRIVATE_KEY_FILE: /run/secrets/jwt-private-key
-    secrets: [jwt-private-key]
+      AUTHORIZATION_TLS_PORT: "8443"
+      AUTHORIZATION_TLS_KEY_STORE: /run/secrets/user-authorization-key-store
+      AUTHORIZATION_TLS_KEY_STORE_PASSWORD: ${AUTHORIZATION_TLS_KEY_STORE_PASSWORD:?set AUTHORIZATION_TLS_KEY_STORE_PASSWORD}
+      AUTHORIZATION_TLS_TRUST_STORE: /run/secrets/user-authorization-trust-store
+      AUTHORIZATION_TLS_TRUST_STORE_PASSWORD: ${AUTHORIZATION_TLS_TRUST_STORE_PASSWORD:?set AUTHORIZATION_TLS_TRUST_STORE_PASSWORD}
+    secrets: [jwt-private-key, user-authorization-key-store, user-authorization-trust-store]
     volumes:
       - type: bind
         source: ../backend/user-service/target/user-service.jar
@@ -150,3 +155,7 @@ secrets:
     file: ${JWT_PUBLIC_KEY_FILE:?set JWT_PUBLIC_KEY_FILE}
   jwt-private-key:
     file: ${JWT_PRIVATE_KEY_FILE:?set JWT_PRIVATE_KEY_FILE}
+  user-authorization-key-store:
+    file: ${AUTHORIZATION_TLS_KEY_STORE_FILE:?set AUTHORIZATION_TLS_KEY_STORE_FILE}
+  user-authorization-trust-store:
+    file: ${AUTHORIZATION_TLS_TRUST_STORE_FILE:?set AUTHORIZATION_TLS_TRUST_STORE_FILE}

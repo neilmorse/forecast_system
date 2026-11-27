@@ -19,3 +19,11 @@ nacos:
 
 server:
   port: ${SERVER_PORT:8081}
+
+authorization:
+  tls:
+    port: ${AUTHORIZATION_TLS_PORT:-1}
+    key-store: ${AUTHORIZATION_TLS_KEY_STORE:}
+    key-store-password: ${AUTHORIZATION_TLS_KEY_STORE_PASSWORD:}
+    trust-store: ${AUTHORIZATION_TLS_TRUST_STORE:}
+    trust-store-password: ${AUTHORIZATION_TLS_TRUST_STORE_PASSWORD:}

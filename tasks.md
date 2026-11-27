@@ -179,17 +179,32 @@ docker compose -f deploy/compose.yaml exec -T mysql \
 
 定向测试为 `Tests run: 14, Failures: 11, Errors: 0, Skipped: 0`，`BUILD FAILURE`。11 项失败均位于 HTTP 状态断言。`SessionControllerTest.java` 的 SHA-256 为 `a045a1664fecb1ac1c5ccffc6590838929025d808b2ce7051bfbd43442382fec`，供 T013 复跑核对。现有 `SessionServiceTest` 单独复跑，21 项全部通过。
 
-- [ ] T013 [REQ-01] [AC-25] [ARCH-04] [ARCH-06] [Phase 2] [Size: M] **绿灯** 按共享 JSON 样例实现三个会话路由、无缓存响应和安全映射。
+- [x] T013 [REQ-01] [AC-25] [ARCH-04] [ARCH-06] [Phase 2] [Size: M] **绿灯** 按共享 JSON 样例实现三个会话路由、无缓存响应和安全映射。
   - 依赖：T012。主要文件：`backend/user-service/src/main/java/com/yt/user/controller/SessionController.java`、`backend/user-service/src/main/java/com/yt/user/controller/SessionDtoMapper.java`、`backend/user-service/src/main/java/com/yt/user/security/SessionSecurity.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl user-service -Dtest=SessionControllerTest test`。完成判据：成功体与 SessionView 样例一致；注销后用同一令牌查询返回 401。来源：`spec.md` AC-25；`plan.md` §3 REST 路由、核心 DTO 与错误语义。
 
-- [ ] T014 [REQ-01] [AC-25] [ARCH-04] [Phase 2] [Size: M] **红灯** 编写内部授权契约的失败测试。核对 POST /internal/authorizations/check 的服务身份、同一 Bearer JWT、scopeId 和 action；覆盖五种操作、错误角色/范围、撤权与已撤销令牌。
+- [x] T014 [REQ-01] [AC-25] [ARCH-04] [Phase 2] [Size: M] **红灯** 编写内部授权契约的失败测试。核对 POST /internal/authorizations/check 的服务身份、同一 Bearer JWT、scopeId 和 action；覆盖五种操作、错误角色/范围、撤权与已撤销令牌。
   - 依赖：T013。主要文件：`backend/user-service/src/test/java/com/yt/user/controller/AuthorizationControllerTest.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl user-service -Dtest=AuthorizationControllerTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-25；`plan.md` §3 REST 路由、§4 身份与服务信任。
 
-- [ ] T015 [REQ-01] [AC-25] [ARCH-04] [Phase 2] [Size: M] **绿灯** 实现内部双向 TLS 准入和实时账号、令牌、角色、范围检查。
+- [x] T015 [REQ-01] [AC-25] [ARCH-04] [Phase 2] [Size: M] **绿灯** 实现内部双向 TLS 准入和实时账号、令牌、角色、范围检查。
   - 依赖：T014。主要文件：`backend/user-service/src/main/java/com/yt/user/controller/AuthorizationController.java`、`backend/user-service/src/main/java/com/yt/user/service/AuthorizationService.java`、`backend/user-service/src/main/java/com/yt/user/security/InternalServiceSecurity.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl user-service -Dtest=AuthorizationControllerTest test`。完成判据：允许返回 204，用户身份失效为 401、无角色或范围为 403；缺少可信服务身份不能访问接口。来源：`spec.md` AC-25；`plan.md` §3 REST 路由、§4 身份与服务信任。
+
+### T013–T015 验证证据
+
+使用 JDK `1.8.0_514` 和 Maven Wrapper `3.9.16` 运行。T013 原样复跑 T012 的 `SessionControllerTest`，14 项由 11 项断言失败转为全部通过。T015 加入内部授权控制器后，该会话测试将 MVC 切片限定到会话控制器，保留原断言。
+
+| 检查 | 红灯实测 | 绿灯实测 |
+| --- | --- | --- |
+| 五种获准操作 | 期望 `204`，实际均为 `401`。 | 携带同一已签名 JWT 返回 `204`，MyBatis 查询使用该 JWT 的主体和令牌 ID。 |
+| 拒绝与撤权 | 服务身份不可信时实际返回 `401`，尚未达到 `403` 断言。撤权场景未通过首次获准请求的 `204` 断言。 | 同一令牌遇到角色或范围撤销返回 `403`，遇到账号停用、消失或令牌撤销返回 `401`。拒绝响应体为空。 |
+| 请求结构 | 无效 `scopeId` 或 `action` 期望 `400`，实际为 `401`。 | 返回 `400`，未查询账号及授权。 |
+| `AuthorizationControllerTest` | 25 项中 22 项断言失败，0 项执行错误。 | 使用同一测试文件复跑，25 项通过。 |
+
+`AuthorizationControllerTest.java` 红绿灯的 SHA-256 均为 `c16f5f70fc89e01a49fc5af2786a9acb7a69c396295c11f893aff72c212660cc`。`InternalAuthorizationTlsTest` 的 6 项真实连接测试通过，覆盖可信 `data-service` 获准、缺少证书和不可信证书握手失败、其他受信服务和普通 HTTP 被拒绝，以及授权查询异常返回 `500`。在专用 MySQL 8.4.13 测试库上执行 `./backend/mvnw -f backend/pom.xml -pl user-service verify`，74 项通过，0 项跳过。`docker compose -f deploy/compose.yaml config --quiet` 检查通过。
+
+Compose 内部授权入口为 `https://user-service:8443/internal/authorizations/check`。通过 `AUTHORIZATION_TLS_KEY_STORE_FILE`、`AUTHORIZATION_TLS_TRUST_STORE_FILE` 注入 PKCS#12 文件，并通过对应的 `AUTHORIZATION_TLS_KEY_STORE_PASSWORD`、`AUTHORIZATION_TLS_TRUST_STORE_PASSWORD` 注入口令。服务端证书匹配 `user-service`，受信客户端叶证书的 DNS SAN 匹配 `data-service`。请求的 `scopeId` 使用字符串，`action` 为 `UPLOAD`、`PREVIEW`、`CONFIRM`、`SUBMIT` 或 `QUERY_RESULT`。
 
 - [ ] T016 [REQ-01] [AC-25] [ARCH-04] [ARCH-06] [Phase 2] [Size: M] **红灯** 编写公开路由与 JWT 边界的失败测试。用 WebTestClient 验证登录及合法请求转发、无效签名/签发者/受众/有效期、内部路径隔离、客户端身份头清除和写请求不自动重放。
   - 依赖：T007、T013。主要文件：`backend/gateway-service/src/test/java/com/yt/gateway/security/PublicRoutesTest.java`。
