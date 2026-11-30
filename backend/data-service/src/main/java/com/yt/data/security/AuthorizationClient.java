@@ -1,5 +1,6 @@
 package com.yt.data.security;
 
+import com.yt.data.web.RequestId;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -80,6 +81,7 @@ public class AuthorizationClient {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         headers.setBearerAuth(jwt.getTokenValue());
+        headers.set(RequestId.HEADER, RequestId.current());
         Map<String, String> body = new LinkedHashMap<>();
         body.put("scopeId", scopeId);
         body.put("action", action.name());

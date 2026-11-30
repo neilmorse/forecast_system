@@ -3,6 +3,7 @@ package com.yt.data.controller;
 import com.yt.data.controller.ImportDtoMapper.ErrorResponse;
 import com.yt.data.service.ImportBatchVisibility.BatchProjection;
 import com.yt.data.service.ImportBatchVisibility.Issue;
+import com.yt.data.web.RequestId;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -22,7 +23,6 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -89,7 +89,7 @@ public class ApiExceptionHandler {
     }
 
     private static String requestId() {
-        return UUID.randomUUID().toString();
+        return RequestId.current();
     }
 
     static final class ImportRejected extends RuntimeException {

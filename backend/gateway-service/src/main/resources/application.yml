@@ -9,6 +9,9 @@ spring:
     host: ${REDIS_HOST:localhost}
     password: ${REDIS_PASSWORD}
   cloud:
+    gateway:
+      httpclient:
+        response-timeout: ${GATEWAY_RESPONSE_TIMEOUT:30s}
     discovery:
       reactive:
         enabled: false

@@ -78,6 +78,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(classes = DataApplication.class, properties = "spring.autoconfigure.exclude="
@@ -180,6 +181,20 @@ class AuthorizationClientTest {
         assertThat(SUBMISSIONS.get()).isOne();
     }
 
+    // Implements: [AC-25] [ARCH-09]. Keep the same request ID for the mTLS call and its public error.
+    @Test
+    @DisplayName("AC-25 网关请求标识传到权限服务并保留在拒绝回执中")
+    void propagatesTheGatewayRequestIdAcrossMutualTlsAndTheErrorResponse() throws Exception {
+        String requestId = "1df72761-145e-4bc9-b25b-036ba524ba0d";
+        authorizationResponse = "403";
+        mvc.perform(post(SUBMIT).header(HttpHeaders.AUTHORIZATION, "Bearer " + jwt("valid"))
+                .header("X-Request-Id", requestId))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.requestId").value(requestId));
+        assertThat(onlyAuthorizationRequest().requestId).isEqualTo(requestId);
+        assertThat(SUBMISSIONS.get()).isZero();
+    }
+
     // Implements: [REQ-01] [REQ-02] [AC-25] explicit denies and dependency failures prevent submission.
     @ParameterizedTest(name = "AC-25 授权接口遇到 {0}，数据服务返回 {1} 并阻止提交")
     @CsvSource({"401,401", "403,403", "500,503", "200,503", "timeout,503", "disconnect,503"})
@@ -246,7 +261,8 @@ class AuthorizationClientTest {
         try {
             String body = StreamUtils.copyToString(exchange.getRequestBody(), StandardCharsets.UTF_8);
             AUTHORIZATIONS.add(new AuthorizationRequest(exchange.getRequestMethod(), exchange.getRequestURI().toString(),
-                    exchange.getSSLSession().getPeerPrincipal().getName(), exchange.getRequestHeaders().getFirst(HttpHeaders.AUTHORIZATION), body));
+                    exchange.getSSLSession().getPeerPrincipal().getName(), exchange.getRequestHeaders().getFirst(HttpHeaders.AUTHORIZATION),
+                    exchange.getRequestHeaders().getFirst("X-Request-Id"), body));
             String response = authorizationResponse;
             if ("timeout".equals(response)) {
                 try {
@@ -300,13 +316,15 @@ class AuthorizationClientTest {
         private final String path;
         private final String service;
         private final String authorization;
+        private final String requestId;
         private final String body;
 
-        AuthorizationRequest(String method, String path, String service, String authorization, String body) {
+        AuthorizationRequest(String method, String path, String service, String authorization, String requestId, String body) {
             this.method = method;
             this.path = path;
             this.service = service;
             this.authorization = authorization;
+            this.requestId = requestId;
             this.body = body;
         }
     }
