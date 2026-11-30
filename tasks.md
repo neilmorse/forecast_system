@@ -235,93 +235,153 @@ Compose 内部授权入口为 `https://user-service:8443/internal/authorizations
 
 网关和数据服务通过 `JWT_PUBLIC_KEY_FILE` 读取 X.509 PEM RSA 公钥，分别检查 RS256 签名、签发者 `user-service`、受众 `forcast-system` 和有效期。网关通过 Spring Cloud LoadBalancer 读取 T007 的 Nacos 发现快照。Compose 将数据服务的 `AUTHORIZATION_SERVICE_URL` 设为 `https://user-service:8443`，通过 `AUTHORIZATION_CLIENT_KEY_STORE_FILE`、`AUTHORIZATION_CLIENT_TRUST_STORE_FILE` 和对应的 `AUTHORIZATION_CLIENT_KEY_STORE_PASSWORD`、`AUTHORIZATION_CLIENT_TRUST_STORE_PASSWORD` 注入客户端 PKCS#12 文件及口令。直接启动时将库文件路径传给 `AUTHORIZATION_CLIENT_KEY_STORE` 和 `AUTHORIZATION_CLIENT_TRUST_STORE`。客户端默认连接超时 2 秒，响应读取超时 3 秒。Compose 配置检查通过。
 
-- [ ] T020 [REQ-01] [REQ-02] [AC-24] [AC-25] [ARCH-02] [Phase 2] [Size: S] **红灯** 编写来源用途与字段投影的失败测试。以预置来源检查取得、留存、展示的不同许可；输入许可技能和联系信息，断言可存、可展示字段及脱敏片段。
+- [x] T020 [REQ-01] [REQ-02] [AC-24] [AC-25] [ARCH-02] [Phase 2] [Size: S] **红灯** 编写来源用途与字段投影的失败测试。以预置来源检查取得、留存、展示的不同许可；输入许可技能和联系信息，断言可存、可展示字段及脱敏片段。
   - 依赖：T004、T005。主要文件：`backend/data-service/src/test/java/com/yt/data/service/SourcePolicyTest.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=SourcePolicyTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-24、AC-25；`plan.md` §2 业务服务内模块与依赖、§4 数据保护。
 
-- [ ] T021 [REQ-01] [REQ-02] [AC-24] [AC-25] [ARCH-02] [Phase 2] [Size: M] **绿灯** 在 data_db 建立范围控制行和来源用途，按合成策略分别生成留存与显示投影，提供预置范围和来源种子。
+- [x] T021 [REQ-01] [REQ-02] [AC-24] [AC-25] [ARCH-02] [Phase 2] [Size: M] **绿灯** 在 data_db 建立范围控制行和来源用途，按合成策略分别生成留存与显示投影，提供预置范围和来源种子。
   - 依赖：T020。主要文件：`backend/data-service/src/main/java/com/yt/data/service/SourcePolicy.java`、`backend/data-service/src/main/java/com/yt/data/mapper/SourcePolicyMapper.java`、`backend/data-service/src/main/resources/db/migration/V001__scope_and_source.sql`、`backend/data-service/src/test/resources/fixtures/scopes.sql`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=SourcePolicyTest test`。完成判据：超范围来源被拒，存储输入和显示输出都仅含各自许可内容；范围锁目标在上传前存在。来源：`spec.md` AC-24、AC-25；`plan.md` §2 业务服务内模块与依赖、§4 数据保护。
 
-- [ ] T022 [REQ-02] [AC-02] [AC-18] [ARCH-05] [Phase 2] [Size: S] **红灯** 编写 Excel 模板解析的失败测试。检查统一表头、Excel 日期、带偏移时间、文本编号、长整数、空值与坏表头；公式及外部链接只作静态输入。
+### T020–T021 验证证据
+
+| 检查 | 红灯实测 | 绿灯实测 |
+| --- | --- | --- |
+| AC-24 字段与岗位证据片段 | 合成联系信息进入输出，非法字段白名单未显式失败。 | 许可技能、来源、出处和脱敏片段可核对。薪资留存且不展示，地区未留存时不进入展示，联系信息从两个投影排除，非法白名单显式失败。 |
+| AC-25 来源用途与范围控制 | 缺少范围内来源用途或禁止取得时均未拒绝。 | 越权来源被拒，禁止新取得的来源仍可展示获准的既有字段。真实 MySQL 上，第二条连接尝试立即获取同一范围行锁时被拒绝。 |
+| `SourcePolicyTest` | 12 项断言失败，0 项执行错误，真实 MySQL 用例未启用。 | 13 项通过，0 项失败、0 项跳过。 |
+
+红绿两次运行使用相同的测试文件，SHA-256 为 `b44d6bf16c415c888ed5f3547a3f7d79c307a9d8557f904a0a5f166b98109b67`。运行环境为 JDK `1.8.0_514`、Maven Wrapper `3.9.16` 和 MySQL `8.4.13`。使用空的专用 `data_db`，以 UTF-8 依次应用 `V001__scope_and_source.sql` 和 `scopes.sql`，再通过 `DATA_DB_TEST_URL` 和 `DATA_DB_TEST_PASSWORD` 为测试配置该库。数据服务 `clean verify` 共 30 项通过，0 项失败、0 项跳过。
+
+- [x] T022 [REQ-02] [AC-02] [AC-18] [ARCH-05] [Phase 2] [Size: S] **红灯** 编写 Excel 模板解析的失败测试。检查统一表头、Excel 日期、带偏移时间、文本编号、长整数、空值与坏表头；公式及外部链接只作静态输入。
   - 依赖：T004、T005。主要文件：`backend/data-service/src/test/java/com/yt/data/parse/ExcelImportParserTest.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=ExcelImportParserTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-02、AC-18；`plan.md` §2 状态流转与不变量、§5 表格驱动设计示例。
 
-- [ ] T023 [REQ-02] [AC-02] [AC-18] [ARCH-05] [Phase 2] [Size: M] **绿灯** 用 POI 将 .xlsx 转为带逻辑行号的统一导入行，保留原始精度及可定位的模板问题。
+- [x] T023 [REQ-02] [AC-02] [AC-18] [ARCH-05] [Phase 2] [Size: M] **绿灯** 用 POI 将 .xlsx 转为带逻辑行号的统一导入行，保留原始精度及可定位的模板问题。
   - 依赖：T022。主要文件：`backend/data-service/src/main/java/com/yt/data/parse/ExcelImportParser.java`、`backend/data-service/src/main/java/com/yt/data/parse/ImportRow.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=ExcelImportParserTest test`。完成判据：表头为第 1 行，日期和长编号未被改写；模板错误可与 I/O 故障区分。来源：`spec.md` AC-02、AC-18；`plan.md` §2 状态流转与不变量、§5 表格驱动设计示例。
 
-- [ ] T024 [REQ-02] [AC-02] [AC-18] [ARCH-05] [Phase 2] [Size: S] **红灯** 编写 UTF-8 CSV 模板解析的失败测试。使用与 Excel 相同的数据，覆盖引号内换行、缺表头、精确人数及未知日期。
+- [x] T024 [REQ-02] [AC-02] [AC-18] [ARCH-05] [Phase 2] [Size: S] **红灯** 编写 UTF-8 CSV 模板解析的失败测试。使用与 Excel 相同的数据，覆盖引号内换行、缺表头、精确人数及未知日期。
   - 依赖：T023、T005。主要文件：`backend/data-service/src/test/java/com/yt/data/parse/CsvImportParserTest.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=CsvImportParserTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-02、AC-18；`plan.md` §2 状态流转与不变量、§5 表格驱动设计示例。
 
-- [ ] T025 [REQ-02] [AC-02] [AC-18] [ARCH-05] [Phase 2] [Size: M] **绿灯** 用 Commons CSV 按相同模板生成统一导入行。
+### T022–T024 验证证据
+
+| 任务 | 定向实测 |
+| --- | --- |
+| T022 红灯 | `ExcelImportParserTest` 的 9 项行为断言全部失败，0 项执行错误。最小签名未返回导入行，也未报告模板问题和读取故障。 |
+| T023 绿灯 | 同一份 Excel 测试 9 项通过。单工作表按列名识别统一表头，逻辑行号、空值、Excel 日期、带偏移时间、文本编号和长整数符合断言。公式读取静态表达式，单元格中的原始链接文本原样保留。模板异常与原始 I/O 异常可区分。 |
+| T024 红灯 | `CsvImportParserTest` 的 6 项行为断言全部失败，0 项执行错误。实际仍为未实现异常，预期返回与 Excel 一致的导入行，或在表头缺失时返回带行号的模板异常。 |
+
+使用 JDK `1.8.0_514`、Maven Wrapper `3.9.16` 和 MySQL `8.4.13`。同一 Excel 测试源码的 SHA-256 为 `b91bf1a4e0ac0ae21d1bfdef90335197725c586b385f6c1e8bd7c0ac04e741e5`。T023 的数据服务 `clean verify` 为 39 项通过。加入 T024 后再次运行 `verify`，共 45 项，39 项通过，6 项预期失败均来自 `CsvImportParserTest`，0 项执行错误、0 项跳过。
+
+- [x] T025 [REQ-02] [AC-02] [AC-18] [ARCH-05] [Phase 2] [Size: M] **绿灯** 用 Commons CSV 按相同模板生成统一导入行。
   - 依赖：T024。主要文件：`backend/data-service/src/main/java/com/yt/data/parse/CsvImportParser.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=CsvImportParserTest test`。完成判据：双格式规范化字段和逻辑行号一致，引号内换行仅占一个记录。来源：`spec.md` AC-02、AC-18；`plan.md` §2 状态流转与不变量、§5 表格驱动设计示例。
 
-- [ ] T026 [REQ-02] [AC-02] [AC-18] [ARCH-05] [Phase 2] [Size: S] **红灯** 编写导入行校验的失败测试。用参数化测试覆盖四项必填、链接与出处至少一项、人数正整数或空、零/负数/非整数；定位百行样本三处错误。
+- [x] T026 [REQ-02] [AC-02] [AC-18] [ARCH-05] [Phase 2] [Size: S] **红灯** 编写导入行校验的失败测试。用参数化测试覆盖四项必填、链接与出处至少一项、人数正整数或空、零/负数/非整数；定位百行样本三处错误。
   - 依赖：T025。主要文件：`backend/data-service/src/test/java/com/yt/data/service/ImportRowValidatorTest.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=ImportRowValidatorTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-02、AC-18；`plan.md` §2 状态流转与不变量、§5 表格驱动设计示例。
 
-- [ ] T027 [REQ-02] [AC-02] [AC-18] [ARCH-05] [Phase 2] [Size: M] **绿灯** 实现只依赖统一导入行的字段校验，保留未知值并生成稳定问题码。缺出处使用 MISSING_PROVENANCE，非法字段使用 INVALID_FIELD。
+- [x] T027 [REQ-02] [AC-02] [AC-18] [ARCH-05] [Phase 2] [Size: M] **绿灯** 实现只依赖统一导入行的字段校验，保留未知值并生成稳定问题码。缺出处使用 MISSING_PROVENANCE，非法字段使用 INVALID_FIELD。
   - 依赖：T026。主要文件：`backend/data-service/src/main/java/com/yt/data/service/ImportRowValidator.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=ImportRowValidatorTest test`。完成判据：100 行样本恰有三条问题，均有行号、字段、原因；合规空人数及日期保留未知。来源：`spec.md` AC-02、AC-18；`plan.md` §2 状态流转与不变量、§5 表格驱动设计示例。
 
-- [ ] T028 [REQ-02] [AC-02] [AC-18] [ARCH-01] [ARCH-03] [Phase 2] [Size: M] **红灯** 编写批次与招聘发布分别持久化的失败测试。在真实 data_db 验证预览头、行、行问题、发布和来源的读写边界及外键关联；空人数和日期往返保持未知。
+### T025–T027 验证证据
+
+| 任务 | 定向实测 |
+| --- | --- |
+| T025 绿灯 | T024 的原 6 项 CSV 契约测试全通过。双格式的普通、精确长整数和百行错误样本产生相同字段及逻辑行号，引号内换行仍占一条记录。 |
+| T026 红灯 | 27 项中 23 项断言失败，0 项执行错误，4 项已满足。未实现校验时，非法输入未生成问题，部分空值和人数前导零未规范化。 |
+| T027 绿灯 | 同一组校验测试 27 项通过。Excel 与 CSV 百行样本均只有第 8 行缺企业名称、第 45 行人数为非整数、第 92 行缺原始链接和出处，三条问题均匹配字段、原因和稳定问题码。空白人数及发布日期保留未知。 |
+
+`ImportRowValidatorTest` 红绿两次使用同一源码，SHA-256 为 `2f4e65f1daa1efe71337e84c2fcc3a473fdd6dabb10570b3967dbb65b05d4770`。使用 JDK `1.8.0_514`、Maven Wrapper `3.9.16` 和专用 MySQL `8.4.13` 运行数据服务 `clean verify`，72 项通过，0 项失败、0 项执行错误、0 项跳过。另实测 UTF-8 BOM、引号错误的逻辑行定位、原始 I/O 异常传播及调用方输入流的生命周期。
+
+- [x] T028 [REQ-02] [AC-02] [AC-18] [ARCH-01] [ARCH-03] [Phase 2] [Size: M] **红灯** 编写批次与招聘发布分别持久化的失败测试。在真实 data_db 验证预览头、行、行问题、发布和来源的读写边界及外键关联；空人数和日期往返保持未知。
   - 依赖：T021、T027。主要文件：`backend/data-service/src/test/java/com/yt/data/mapper/ImportBatchMapperTest.java`、`backend/data-service/src/test/resources/application-test.yml`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=ImportBatchMapperTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-02、AC-18；`plan.md` §2 事务与并发、§5 当前验收逐项映射。
 
-- [ ] T029 [REQ-02] [AC-02] [AC-18] [ARCH-01] [ARCH-03] [Phase 2] [Size: M] **绿灯** 建立导入批次、行、招聘发布与来源证据的迁移和 Mapper；使用可精确往返的字段表示。
+- [x] T029 [REQ-02] [AC-02] [AC-18] [ARCH-01] [ARCH-03] [Phase 2] [Size: M] **绿灯** 建立导入批次、行、招聘发布与来源证据的迁移和 Mapper；使用可精确往返的字段表示。
   - 依赖：T028。主要文件：`backend/data-service/src/main/resources/db/migration/V002__batch_and_publication.sql`、`backend/data-service/src/main/java/com/yt/data/mapper/ImportBatchMapper.java`、`backend/data-service/src/main/java/com/yt/data/mapper/PublicationMapper.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=ImportBatchMapperTest test`。完成判据：单独保存预览后无正式发布，写入正式记录后可按发布和批次追到来源。来源：`spec.md` AC-02、AC-18；`plan.md` §2 事务与并发、§5 当前验收逐项映射。
 
-- [ ] T030 [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-24] [AC-25] [ARCH-02] [ARCH-03] [Phase 2] [Size: S] **红灯** 编写上传预览编排的失败测试。先判身份/角色/范围再解析，锁内复核当前权限和来源用途；有效文件 READY，坏表头或无效行 REJECTED，越权拒绝。
+- [x] T030 [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-24] [AC-25] [ARCH-02] [ARCH-03] [Phase 2] [Size: S] **红灯** 编写上传预览编排的失败测试。先判身份/角色/范围再解析，锁内复核当前权限和来源用途；有效文件 READY，坏表头或无效行 REJECTED，越权拒绝。
   - 依赖：T029、T019。主要文件：`backend/data-service/src/test/java/com/yt/data/service/ImportPreviewServiceTest.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=ImportPreviewServiceTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-02、AC-18、AC-24、AC-25；`plan.md` §2 事务与并发、§5 当前验收逐项映射。
 
-- [ ] T031 [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-24] [AC-25] [ARCH-02] [ARCH-03] [Phase 2] [Size: M] **绿灯** 按格式分派有界解析并计算原始字节摘要，在 READ COMMITTED 下锁定范围行，保存裁剪后的预览、计数和问题。
+- [x] T031 [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-24] [AC-25] [ARCH-02] [ARCH-03] [Phase 2] [Size: M] **绿灯** 按格式分派有界解析并计算原始字节摘要，在 READ COMMITTED 下锁定范围行，保存裁剪后的预览、计数和问题。
   - 依赖：T030。主要文件：`backend/data-service/src/main/java/com/yt/data/service/ImportPreviewService.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=ImportPreviewServiceTest test`。完成判据：预览不写正式数据，退回的生效新增和更新数为零；修正文件可产生新批次。来源：`spec.md` AC-02、AC-18、AC-24、AC-25；`plan.md` §2 事务与并发、§5 当前验收逐项映射。
 
-- [ ] T032 [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-25] [ARCH-03] [Phase 2] [Size: M] **红灯** 编写整批新增提交的失败测试。以真实 MySQL 比较提交前后发布、来源和批次，验证 READY、退回状态、过时修订号以及锁内权限拒绝。
+- [x] T032 [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-25] [ARCH-03] [Phase 2] [Size: M] **红灯** 编写整批新增提交的失败测试。以真实 MySQL 比较提交前后发布、来源和批次，验证 READY、退回状态、过时修订号以及锁内权限拒绝。
   - 依赖：T031。主要文件：`backend/data-service/src/test/java/com/yt/data/service/ImportSubmitServiceTest.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=ImportSubmitServiceTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-02、AC-18、AC-25；`plan.md` §2 事务与并发、§5 当前验收逐项映射。
 
-- [ ] T033 [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-25] [ARCH-03] [Phase 2] [Size: M] **绿灯** 实现先范围后批次的加锁顺序，并在锁内完成授权和修订校验，在同一本地事务写入全部新增、来源及 COMMITTED 结果。任一非预期数据库错误须退出并回滚整笔事务。
+- [x] T033 [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-25] [ARCH-03] [Phase 2] [Size: M] **绿灯** 实现先范围后批次的加锁顺序，并在锁内完成授权和修订校验，在同一本地事务写入全部新增、来源及 COMMITTED 结果。任一非预期数据库错误须退出并回滚整笔事务。
   - 依赖：T032。主要文件：`backend/data-service/src/main/java/com/yt/data/service/ImportSubmitService.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=ImportSubmitServiceTest test`。完成判据：仅合格批次整批生效，拒绝或故障时正式记录维持原样。来源：`spec.md` AC-02、AC-18、AC-25；`plan.md` §2 事务与并发、§5 当前验收逐项映射。
 
-- [ ] T034 [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-25] [ARCH-06] [Phase 2] [Size: M] **红灯** 编写上传与提交 HTTP 契约的失败测试。用 MockMvc 核对 multipart file 的 201、提交 revision 的 200、400/403/413/415/422、旧修订号 409；请求与错误体均验证字段。
+### T028–T033 验证证据
+
+| 红绿任务 | 红灯实测 | 绿灯实测 |
+| --- | --- | --- |
+| T028 → T029 | MySQL 已装载 V001 范围和来源，4 项断言因 Mapper 缺少绑定语句而失败。 | V002 应用后 4 项通过。预览、行问题与正式发布分开存储，跨范围引用被拒，出处可双向查询，空人数和日期及长整数可精确往返。 |
+| T030 → T031 | 5 项断言因上传预览入口尚未实现而失败。 | 5 项通过。授权在文件读取前及取得范围锁后检查，SHA-256 与原始文件一致，坏表头和百行三错退回且零生效新增，联系信息从留存投影中排除。 |
+| T032 → T033 | MySQL 已生成可提交及退回预览，6 项断言因提交入口尚未实现而失败。 | 6 项通过。两种文件均可原子提交，旧修订号、退回批次、用户越权和来源撤权均不写正式库。同范围同摘要提交返回原已生效批次。第二连接验证范围和批次锁，第二行证据唯一约束故障使本次正式记录、证据和批次关联整笔回滚。 |
+
+三组红灯均为 0 项执行错误、0 项跳过，使用同一组测试复跑绿灯。使用 JDK `1.8.0_514`、Maven Wrapper `3.9.16` 和专用 MySQL `8.4.13`，按顺序装载 `V001__scope_and_source.sql`、`V002__batch_and_publication.sql` 和 `scopes.sql`，通过 `DATA_DB_TEST_URL`、`DATA_DB_TEST_PASSWORD` 配置测试库。数据服务 `clean verify` 共 87 项通过，0 项失败、0 项执行错误、0 项跳过。
+
+- [x] T034 [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-25] [ARCH-06] [Phase 2] [Size: M] **红灯** 编写上传与提交 HTTP 契约的失败测试。用 MockMvc 核对 multipart file 的 201、提交 revision 的 200、400/403/413/415/422、旧修订号 409；请求与错误体均验证字段。
   - 依赖：T033。主要文件：`backend/data-service/src/test/java/com/yt/data/controller/ImportWriteControllerTest.java`、`tests/fixtures/contracts/batch.json`、`tests/fixtures/contracts/issue.json`、`backend/data-service/src/test/resources/application-test.yml`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=ImportWriteControllerTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-02、AC-18、AC-25；`plan.md` §3 REST 路由、核心 DTO 与错误语义。
 
-- [ ] T035 [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-25] [ARCH-06] [Phase 2] [Size: M] **绿灯** 实现批次创建和提交两个 POST 路由，用 MapStruct 映射批次、计数和错误；仅向有权用户返回 batchId。
+- [x] T035 [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-25] [ARCH-06] [Phase 2] [Size: M] **绿灯** 实现批次创建和提交两个 POST 路由，用 MapStruct 映射批次、计数和错误；仅向有权用户返回 batchId。
   - 依赖：T034。主要文件：`backend/data-service/src/main/java/com/yt/data/controller/ImportWriteController.java`、`backend/data-service/src/main/java/com/yt/data/controller/ImportDtoMapper.java`、`backend/data-service/src/main/java/com/yt/data/controller/ApiExceptionHandler.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=ImportWriteControllerTest test`。完成判据：共享样例与 Jackson 序列化一致；行错误给稳定问题码，预览结果可由返回的批次 ID 定位。来源：`spec.md` AC-02、AC-18、AC-25；`plan.md` §3 REST 路由、核心 DTO 与错误语义。
 
-- [ ] T036 [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-24] [AC-25] [ARCH-06] [Phase 2] [Size: M] **红灯** 编写批次只读契约的失败测试。核对批次列表、详情和 rows 的授权投影、分页 total 与顺序，覆盖非法分页、错误范围 403、范围内不可见与不存在统一 404。
+- [x] T036 [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-24] [AC-25] [ARCH-06] [Phase 2] [Size: M] **红灯** 编写批次只读契约的失败测试。核对批次列表、详情和 rows 的授权投影、分页 total 与顺序，覆盖非法分页、错误范围 403、范围内不可见与不存在统一 404。
   - 依赖：T035。主要文件：`backend/data-service/src/test/java/com/yt/data/controller/ImportQueryControllerTest.java`、`tests/fixtures/contracts/rows.json`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=ImportQueryControllerTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-02、AC-18、AC-24、AC-25；`plan.md` §3 REST 路由、核心 DTO 与错误语义、§2 业务服务内模块与依赖。
 
-- [ ] T037 [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-24] [AC-25] [ARCH-06] [Phase 2] [Size: M] **绿灯** 实现三个批次 GET 路由。列表先按授权过滤，再排序分页；明细按行号升序返回字段、来源及问题。
+- [x] T037 [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-24] [AC-25] [ARCH-06] [Phase 2] [Size: M] **绿灯** 实现三个批次 GET 路由。列表先按授权过滤，再排序分页；明细按行号升序返回字段、来源及问题。
   - 依赖：T036。主要文件：`backend/data-service/src/main/java/com/yt/data/controller/ImportQueryController.java`、`backend/data-service/src/main/java/com/yt/data/service/ImportQueryService.java`、`backend/data-service/src/main/java/com/yt/data/mapper/ImportBatchMapper.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=ImportQueryControllerTest test`。完成判据：批次按创建时间及 ID 倒序；受限资源不影响 total，也不泄露批次、行或字段。来源：`spec.md` AC-02、AC-18、AC-24、AC-25；`plan.md` §3 REST 路由、核心 DTO 与错误语义、§2 业务服务内模块与依赖。
 
-- [ ] T038 [REQ-01] [REQ-02] [AC-02] [AC-24] [AC-25] [ARCH-06] [Phase 2] [Size: M] **红灯** 编写招聘发布只读契约的失败测试。核对发布列表与详情、出处裁剪、精确人数和未知日期，检查页码从 1 起、size 上限及 400/403/404。
+### T034–T037 验证证据
+
+| 红绿任务 | 红灯实测 | 绿灯实测 |
+| --- | --- | --- |
+| T034 → T035 | 11 项 MockMvc 行为断言失败，0 项执行错误。上传和提交路由缺失。补充回归实测不可见批次可因提交返回 422 而被识别。 | 12 项通过。双格式上传 201、字符串修订号提交 200，错误码和 JSON 样例一致。错误回执只附可查询的批次 ID，不可见批次的按 ID 提交与不存在批次统一为 404。 |
+| T036 → T037 | 10 项 MockMvc 行为断言失败，0 项执行错误。三个只读路由缺失。 | 10 项通过。授权过滤先于计数及分页，混合批次保留获准行、出处和未知值，按创建时间及 ID 倒序返回批次。错误范围返回 403，受限与不存在资源返回同一 404，非法分页返回 400。每页最多 100 条。 |
+
+按决策 A 先更新 `plan.md` 和 `db-design.md`，再实现诊断归属标记及统一投影。复跑使用 JDK `1.8.0_514`、Maven Wrapper `3.9.16` 和专用 MySQL `8.4.13`。按顺序应用 `V001__scope_and_source.sql`、`V002__batch_and_publication.sql`、`V002_1__import_row_source_missing.sql` 及 `scopes.sql`，通过 `DATA_DB_TEST_URL` 和 `DATA_DB_TEST_PASSWORD` 配置测试库。数据服务 `clean verify` 共 109 项通过，0 项失败、0 项执行错误、0 项跳过。
+
+- [x] T038 [REQ-01] [REQ-02] [AC-02] [AC-24] [AC-25] [ARCH-06] [Phase 2] [Size: M] **红灯** 编写招聘发布只读契约的失败测试。核对发布列表与详情、出处裁剪、精确人数和未知日期，检查页码从 1 起、size 上限及 400/403/404。
   - 依赖：T033、T035。主要文件：`backend/data-service/src/test/java/com/yt/data/controller/PublicationControllerTest.java`、`tests/fixtures/contracts/publication.json`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=PublicationControllerTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-02、AC-24、AC-25；`plan.md` §3 REST 路由、核心 DTO 与错误语义。
 
-- [ ] T039 [REQ-01] [REQ-02] [AC-02] [AC-24] [AC-25] [ARCH-06] [Phase 2] [Size: M] **绿灯** 实现发布列表及按 ID 查询，先过滤授权并按首次生效时间与 ID 倒序分页，映射获准来源。
+- [x] T039 [REQ-01] [REQ-02] [AC-02] [AC-24] [AC-25] [ARCH-06] [Phase 2] [Size: M] **绿灯** 实现发布列表及按 ID 查询，先过滤授权并按首次生效时间与 ID 倒序分页，映射获准来源。
   - 依赖：T038。主要文件：`backend/data-service/src/main/java/com/yt/data/controller/PublicationController.java`、`backend/data-service/src/main/java/com/yt/data/service/PublicationQueryService.java`、`backend/data-service/src/main/java/com/yt/data/mapper/PublicationMapper.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=PublicationControllerTest test`。完成判据：只有已生效记录可见；ID、修订号和已知人数按字符串传输，未知人数和日期为 null。来源：`spec.md` AC-02、AC-24、AC-25；`plan.md` §3 REST 路由、核心 DTO 与错误语义。
 
-- [ ] T040 [REQ-01] [REQ-02] [AC-18] [AC-25] [ARCH-06] [ARCH-09] [Phase 2] [Size: S] **红灯** 编写网关错误透传与请求标识的失败测试。覆盖下游 422 行问题、401、拒绝、网络超时及意外错误，检查网关生成并回传的 requestId。
+- [x] T040 [REQ-01] [REQ-02] [AC-18] [AC-25] [ARCH-06] [ARCH-09] [Phase 2] [Size: S] **红灯** 编写网关错误透传与请求标识的失败测试。覆盖下游 422 行问题、401、拒绝、网络超时及意外错误，检查网关生成并回传的 requestId。
   - 依赖：T017、T035。主要文件：`backend/gateway-service/src/test/java/com/yt/gateway/web/GatewayErrorTest.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl gateway-service -Dtest=GatewayErrorTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-18、AC-25；`plan.md` §3 核心 DTO 与错误语义、§4 显式失败。
 
-- [ ] T041 [REQ-01] [REQ-02] [AC-18] [AC-25] [ARCH-06] [ARCH-09] [Phase 2] [Size: M] **绿灯** 统一网关错误并传播请求标识，保留下游契约中的状态码、batchId 与 issues。
+- [x] T041 [REQ-01] [REQ-02] [AC-18] [AC-25] [ARCH-06] [ARCH-09] [Phase 2] [Size: M] **绿灯** 统一网关错误并传播请求标识，保留下游契约中的状态码、batchId 与 issues。
   - 依赖：T040。主要文件：`backend/gateway-service/src/main/java/com/yt/gateway/web/GatewayErrorHandler.java`、`backend/gateway-service/src/main/java/com/yt/gateway/web/RequestIdFilter.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl gateway-service -Dtest=GatewayErrorTest test`。完成判据：依赖不可用为 503、意外故障为 500，前端能定位请求及获准的问题。来源：`spec.md` AC-18、AC-25；`plan.md` §3 核心 DTO 与错误语义、§4 显式失败。
+
+### T038–T041 验证证据
+
+| 红绿任务 | 红灯实测 | 绿灯实测 |
+| --- | --- | --- |
+| T038 → T039 | 9 项 MockMvc 行为断言失败，0 项执行错误。招聘发布路由缺失。 | 同组 9 项通过。真实 MySQL 验证列表按可见性计算总数，未生效发布与受限发布不可查询，按首次生效时间和 ID 倒序分页。共享样例验证出处裁剪、字符串 ID 与精确人数、未知人数和日期。 |
+| T040 → T041 | 9 项 WebTestClient 行为断言失败，0 项执行错误。下游旧请求标识未经替换，实际响应超时为 504，断连为 500。另一个双向 TLS 用例复现数据服务重生成错误回执标识。 | 同组 9 项通过，双向 TLS 补充用例通过。网关重写请求及响应标识并保留获准的 422 问题和批次 ID，401/403 不回传资源，超时及断连返回 503，意外失败返回 500，写请求仅发送一次。 |
+
+招聘发布响应使用计划的 `PublicationView`，以 M1 首次生效证据归属裁剪业务字段，各条已生效来源证据按当前许可独立投影。网关上游响应超时默认 30 秒，可通过 `GATEWAY_RESPONSE_TIMEOUT` 覆盖；超时测试使用 1 秒验证真实 HTTP 传输。网关生成的 `X-Request-Id` 经数据服务向权限服务传播，并用于对外错误回执。
+
+使用 JDK `1.8.0_514`、Maven Wrapper `3.9.16`、专用 MySQL `8.4.13` 与启用鉴权的 Nacos `2.5.5`。先打包用户与数据服务，再运行 `./backend/mvnw -f backend/pom.xml verify`。三模块共 237 项通过（网关 44、用户服务 74、数据服务 119），0 项失败、0 项执行错误、0 项跳过。
 
 ## Phase 3 · M1 · 前端接入与首条端到端链路
 
