@@ -1,0 +1,17 @@
+{
+  "rejectedTemplate": {
+    "code": "UNPROCESSABLE_ENTITY",
+    "message": "导入批次不可提交",
+    "requestId": "synthetic-request-id",
+    "batchId": "42",
+    "issues": [
+      {"code": "INVALID_FIELD", "rowNumber": 1, "message": "表头第 1 列为未知模板字段"}
+    ]
+  },
+  "staleRevision": {
+    "code": "BATCH_REVISION_CONFLICT",
+    "message": "批次修订号已变化，请刷新后重试",
+    "requestId": "synthetic-request-id",
+    "issues": []
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "detail": {
+    "id": "42",
+    "fields": {
+      "companyName": "合成企业甲",
+      "jobTitle": "数据分析助理",
+      "publishedOn": "2026-11-25",
+      "headcount": "900719925474099312345",
+      "descriptionExcerpt": "统计分析",
+      "skillRequirements": "统计分析"
+    },
+    "sources": [
+      {"sourceChannel": "合成招聘公告甲", "obtainedAt": "2026-11-26T01:30:00Z", "provenance": "获准出处"}
+    ]
+  },
+  "unknown": {
+    "id": "43",
+    "fields": {
+      "companyName": "合成企业甲",
+      "jobTitle": "数据分析助理",
+      "publishedOn": null,
+      "headcount": null,
+      "descriptionExcerpt": "统计分析",
+      "skillRequirements": "统计分析"
+    },
+    "sources": [
+      {"sourceChannel": "合成招聘公告甲", "obtainedAt": "2026-11-26T01:30:00Z", "provenance": "获准出处"}
+    ]
+  }
+}

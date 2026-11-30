@@ -12,6 +12,8 @@ import com.sun.net.httpserver.HttpsParameters;
 import com.sun.net.httpserver.HttpsServer;
 import com.yt.data.DataApplication;
 import com.yt.data.mapper.SourcePolicyMapper;
+import com.yt.data.service.ImportPreviewService;
+import com.yt.data.service.ImportSubmitService;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -84,7 +86,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({AuthorizationClientTest.ProbeController.class, AuthorizationClientTest.TestDataService.class})
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ActiveProfiles("authorization-client-test")
-@MockBean(SourcePolicyMapper.class)
+@MockBean({SourcePolicyMapper.class, ImportPreviewService.class, ImportSubmitService.class})
 class AuthorizationClientTest {
     private static final String SUBMIT = "/api/scopes/101/import-batches/42/submit";
     private static final String INTERNAL_CHECK = "/internal/authorizations/check";
@@ -332,7 +334,16 @@ class AuthorizationClientTest {
     static class TestDataService {
         @Bean
         static BeanFactoryPostProcessor noNacosRegistration() {
-            return factory -> ((BeanDefinitionRegistry) factory).removeBeanDefinition("serviceRegistration");
+            return factory -> {
+                BeanDefinitionRegistry beans = (BeanDefinitionRegistry) factory;
+                beans.removeBeanDefinition("serviceRegistration");
+                beans.removeBeanDefinition("importWriteController");
+                beans.removeBeanDefinition("importQueryController");
+                beans.removeBeanDefinition("importBatchVisibility");
+                beans.removeBeanDefinition("importQueryService");
+                beans.removeBeanDefinition("publicationController");
+                beans.removeBeanDefinition("publicationQueryService");
+            };
         }
     }
 }

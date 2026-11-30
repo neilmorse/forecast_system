@@ -1,0 +1,43 @@
+{
+  "items": [
+    {
+      "rowNumber": 2,
+      "action": "INSERT",
+      "publicationId": null,
+      "fields": {
+        "companyName": "合成企业甲",
+        "jobTitle": "数据分析助理",
+        "headcount": "900719925474099312345",
+        "publishedOn": "2026-11-25",
+        "descriptionExcerpt": "统计分析",
+        "skillRequirements": "统计分析"
+      },
+      "sources": [
+        {"sourceChannel": "合成招聘公告甲", "obtainedAt": "2026-11-26T01:30:00Z", "provenance": "获准出处"}
+      ],
+      "changes": [],
+      "warnings": [],
+      "issues": []
+    },
+    {
+      "rowNumber": 4,
+      "action": "INSERT",
+      "publicationId": null,
+      "fields": {
+        "companyName": "合成企业乙",
+        "jobTitle": "数据整理助理",
+        "headcount": null,
+        "publishedOn": null
+      },
+      "sources": [
+        {"sourceChannel": "合成招聘公告甲", "obtainedAt": "2026-11-26T01:30:00Z", "provenance": "获准出处"}
+      ],
+      "changes": [],
+      "warnings": [],
+      "issues": []
+    }
+  ],
+  "page": 1,
+  "size": 20,
+  "total": 2
+}

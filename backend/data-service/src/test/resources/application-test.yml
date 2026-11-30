@@ -1,0 +1,5 @@
+spring:
+  datasource:
+    url: ${DATA_DB_TEST_URL}
+    username: data_service
+    password: ${DATA_DB_TEST_PASSWORD}

@@ -1,0 +1,133 @@
+package com.yt.data.controller;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.yt.data.service.ImportBatchVisibility.BatchSummary;
+import com.yt.data.service.ImportBatchVisibility.Issue;
+import com.yt.data.service.ImportBatchVisibility.RowProjection;
+import org.mapstruct.Mapper;
+import org.mapstruct.Mapping;
+import org.mapstruct.ReportingPolicy;
+
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+
+// Implements: [REQ-02] [AC-02] [AC-18] [AC-25]. Map only the public contract.
+@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
+public interface ImportDtoMapper {
+    @Mapping(target = "id", source = "batch.id")
+    @Mapping(target = "scopeId", source = "batch.scopeId")
+    @Mapping(target = "status", source = "batch.status")
+    @Mapping(target = "revision", source = "batch.revision")
+    @Mapping(target = "createdAt", source = "batch.createdAt")
+    @Mapping(target = "completedAt", source = "batch.completedAt")
+    @Mapping(target = "counts", source = ".")
+    BatchView toBatch(BatchSummary summary);
+
+    CountsView toCounts(BatchSummary summary);
+
+    @Mapping(target = "changes", expression = "java(java.util.Collections.emptyList())")
+    RowView toRow(RowProjection projection);
+
+    IssueView toIssue(Issue issue);
+
+    ErrorResponse toError(String code, String message, String requestId, String batchId, List<Issue> issues);
+
+    default String toUtc(LocalDateTime time) {
+        return time == null ? null : time.toInstant(ZoneOffset.UTC).toString();
+    }
+
+    final class BatchView {
+        public final String id;
+        public final String scopeId;
+        public final String status;
+        public final String revision;
+        public final String createdAt;
+        public final String completedAt;
+        public final CountsView counts;
+
+        public BatchView(String id, String scopeId, String status, String revision, String createdAt, String completedAt,
+                         CountsView counts) {
+            this.id = id;
+            this.scopeId = scopeId;
+            this.status = status;
+            this.revision = revision;
+            this.createdAt = createdAt;
+            this.completedAt = completedAt;
+            this.counts = counts;
+        }
+    }
+
+    final class CountsView {
+        public final int insert;
+        public final int update;
+        public final int skip;
+        public final int warningRows;
+        public final int errorRows;
+
+        public CountsView(int insert, int update, int skip, int warningRows, int errorRows) {
+            this.insert = insert;
+            this.update = update;
+            this.skip = skip;
+            this.warningRows = warningRows;
+            this.errorRows = errorRows;
+        }
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    final class IssueView {
+        public final String code;
+        public final Integer rowNumber;
+        public final String field;
+        public final String message;
+
+        public IssueView(String code, Integer rowNumber, String field, String message) {
+            this.code = code;
+            this.rowNumber = rowNumber;
+            this.field = field;
+            this.message = message;
+        }
+    }
+
+    final class RowView {
+        public final int rowNumber;
+        public final String action;
+        public final String publicationId;
+        public final Map<String, String> fields;
+        public final List<Map<String, String>> sources;
+        public final List<Object> changes;
+        public final List<IssueView> warnings;
+        public final List<IssueView> issues;
+
+        public RowView(int rowNumber, String action, String publicationId, Map<String, String> fields,
+                       List<Map<String, String>> sources, List<Object> changes, List<IssueView> warnings,
+                       List<IssueView> issues) {
+            this.rowNumber = rowNumber;
+            this.action = action;
+            this.publicationId = publicationId;
+            this.fields = fields;
+            this.sources = sources;
+            this.changes = changes;
+            this.warnings = warnings;
+            this.issues = issues;
+        }
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    final class ErrorResponse {
+        public final String code;
+        public final String message;
+        public final String requestId;
+        public final String batchId;
+        public final List<IssueView> issues;
+
+        public ErrorResponse(String code, String message, String requestId, String batchId, List<IssueView> issues) {
+            this.code = code;
+            this.message = message;
+            this.requestId = requestId;
+            this.batchId = batchId;
+            this.issues = issues;
+        }
+    }
+}
