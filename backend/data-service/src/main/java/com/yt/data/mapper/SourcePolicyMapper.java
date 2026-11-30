@@ -1,0 +1,84 @@
+package com.yt.data.mapper;
+
+import org.apache.ibatis.annotations.Arg;
+import org.apache.ibatis.annotations.ConstructorArgs;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Options;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+
+import java.util.List;
+import java.util.Optional;
+
+@Mapper
+public interface SourcePolicyMapper {
+    // Implements: [REQ-01] [REQ-02] [INV-01] [AC-25]
+    @Select("SELECT policy.source_id, policy.can_acquire, policy.retain_fields, policy.display_fields "
+            + "FROM scope_source_policy policy JOIN source_channel source ON source.id = policy.source_id "
+            + "WHERE policy.scope_id = #{scopeId} AND source.name = #{sourceChannel}")
+    @ConstructorArgs({
+            @Arg(column = "source_id", javaType = long.class),
+            @Arg(column = "can_acquire", javaType = boolean.class),
+            @Arg(column = "retain_fields", javaType = String.class),
+            @Arg(column = "display_fields", javaType = String.class)
+    })
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+    Optional<SourceUse> findSourceUse(@Param("scopeId") long scopeId, @Param("sourceChannel") String sourceChannel);
+
+    @Select("SELECT source_id, can_acquire, retain_fields, display_fields FROM scope_source_policy "
+            + "WHERE scope_id = #{scopeId} AND source_id = #{sourceId}")
+    @ConstructorArgs({
+            @Arg(column = "source_id", javaType = long.class),
+            @Arg(column = "can_acquire", javaType = boolean.class),
+            @Arg(column = "retain_fields", javaType = String.class),
+            @Arg(column = "display_fields", javaType = String.class)
+    })
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+    Optional<SourceUse> findSourceUseById(@Param("scopeId") long scopeId, @Param("sourceId") long sourceId);
+
+    @Select("SELECT policy.source_id AS sourceId, source.name AS sourceChannel, policy.display_fields AS displayFields "
+            + "FROM scope_source_policy policy JOIN source_channel source ON source.id = policy.source_id "
+            + "WHERE policy.scope_id = #{scopeId}")
+    List<DisplayPolicy> findDisplayPolicies(@Param("scopeId") long scopeId);
+
+    // Implements: [REQ-02] [INV-07] [AC-25]. Caller holds the transaction.
+    @Select("SELECT scope_id FROM scope_control WHERE scope_id = #{scopeId} FOR UPDATE")
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+    Optional<Long> lockScope(@Param("scopeId") long scopeId);
+
+    final class DisplayPolicy {
+        public long sourceId;
+        public String sourceChannel;
+        public String displayFields;
+    }
+
+    final class SourceUse {
+        private final long sourceId;
+        private final boolean canAcquire;
+        private final String retainFields;
+        private final String displayFields;
+
+        public SourceUse(long sourceId, boolean canAcquire, String retainFields, String displayFields) {
+            this.sourceId = sourceId;
+            this.canAcquire = canAcquire;
+            this.retainFields = retainFields;
+            this.displayFields = displayFields;
+        }
+
+        public long getSourceId() {
+            return sourceId;
+        }
+
+        public boolean canAcquire() {
+            return canAcquire;
+        }
+
+        public String getRetainFields() {
+            return retainFields;
+        }
+
+        public String getDisplayFields() {
+            return displayFields;
+        }
+    }
+}

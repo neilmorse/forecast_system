@@ -11,6 +11,7 @@ import com.sun.net.httpserver.HttpsExchange;
 import com.sun.net.httpserver.HttpsParameters;
 import com.sun.net.httpserver.HttpsServer;
 import com.yt.data.DataApplication;
+import com.yt.data.mapper.SourcePolicyMapper;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -25,6 +26,7 @@ import org.springframework.beans.factory.support.BeanDefinitionRegistry;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.context.TestComponent;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -82,6 +84,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({AuthorizationClientTest.ProbeController.class, AuthorizationClientTest.TestDataService.class})
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ActiveProfiles("authorization-client-test")
+@MockBean(SourcePolicyMapper.class)
 class AuthorizationClientTest {
     private static final String SUBMIT = "/api/scopes/101/import-batches/42/submit";
     private static final String INTERNAL_CHECK = "/internal/authorizations/check";

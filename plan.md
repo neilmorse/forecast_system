@@ -252,6 +252,8 @@ stateDiagram-v2
 
 - **显式失败。** Service 对可预期冲突返回含原因的业务结果，Controller 统一映射状态及错误体。MyBatis、事务及文件 I/O 等非预期故障按异常传播并保留诊断上下文。符合产品契约的文件内容错误与解析器异常分开处理，客户端按可纠正、可刷新和稍后重试三个操作反馈。
 - **数据保护。** 数据服务对正式记录、预览、批次错误及核验依据应用来源用途、字段白名单和脱敏。Nginx 和网关透传上传流并限制体积，避免请求体被缓存到持久磁盘或写入日志；Servlet 如需 Multipart 暂存，使用有配额的内存卷并及时清理。解压、行数和并发上传有界，Excel 公式和外部链接保持静态。来源为 `spec INV-01、AC-24/25、O-01/05`。
+- **合成来源用途验收（T020–T021）。** 沿用 T005 的独立范围和来源，额外预置两条来源用途。合成岗位证据来源允许取得，薪资仅获准留存，地区仅获准展示。合成禁止新取得来源可展示既有的获准技能要求。留存投影在取得许可通过后应用留存白名单，展示投影对已留存字段应用当前展示白名单。缺少范围内来源用途时拒绝访问。来源为 `spec INV-01、AC-24/25`。
+- **合成岗位证据片段（T020–T021）。** 合成岗位描述按行输入，`技能：` 开头的行提供获准的技能描述，`联系：` 开头的独立行承载联系信息。以 `技能：统计分析` 和 `联系：analyst@example.test` 两行为例，获准留存和展示的 `descriptionExcerpt` 均为 `统计分析`。去掉技能行标签与首尾空白，多条技能描述按原顺序换行保留。没有非空技能行时省略片段。此约定适用于固定格式的合成样本，真实来源的字段与脱敏规则继续按 B1 确认。来源为 `spec INV-01、AC-24`。
 - **身份与服务信任。** 登录与令牌在 HTTPS 上传输。`user-service` 保存签名私钥，签发短期 JWT，登出在 `user_db` 撤销令牌 ID。网关和接收受保护 API 的业务服务验证签名、签发者、受众和有效期。网关清除客户端自带的用户、角色与范围转发头。服务端口和内部授权接口限内网，内部授权调用通过双向 TLS 认证服务身份。日志只记录必要标识和结果，省去 JWT、凭据和文件内容。来源为架构图、`spec REQ-01、INV-01、AC-25`。
 - **配置与环境。** 服务由 `application.yml` 和环境变量引导启动，Nacos 提供分环境的服务发现和非敏感配置。应用启动时校验所需配置及所属数据库，JWT 密钥、库密码和基础设施凭据由部署环境注入。业务服务内部调用使用带连接及响应超时的 `RestTemplate`。真实环境受 B1/B2/B4/B5 约束。来源为架构图、`spec 外部依赖、O-01/04/05`。
 - **网关限流。** 登录按可信代理提供的连接来源、受保护接口按已验证用户使用 Redis 令牌桶限流。Gateway 3.1.9 默认 Redis 限流器在 Redis 异常时放行，方案使用其 `RateLimiter` 扩展保留依赖错误，触发限额返回 `429`，限流依赖故障返回 `503`。 [Gateway 3.1.9 限流实现](https://github.com/spring-cloud/spring-cloud-gateway/blob/v3.1.9/spring-cloud-gateway-server/src/main/java/org/springframework/cloud/gateway/filter/ratelimit/RedisRateLimiter.java) · [Gateway 限流扩展](https://docs.spring.io/spring-cloud/docs/2021.0.9/reference/htmlsingle/#the-requestratelimiter-gatewayfilter-factory)
