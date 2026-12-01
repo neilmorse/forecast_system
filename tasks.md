@@ -385,167 +385,277 @@ Compose 内部授权入口为 `https://user-service:8443/internal/authorizations
 
 ## Phase 3 · M1 · 前端接入与首条端到端链路
 
-- [ ] T042 [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-25] [ARCH-06] [Phase 3] [Size: S] **红灯** 编写同源 HTTP Client的失败测试。用 Mock 捕获相对 /api、Bearer、multipart 和 204；注入 401/403/404/409/413/415/422/429/500/503、断网及非 JSON 响应。
+- [x] T042 [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-25] [ARCH-06] [Phase 3] [Size: S] **红灯** 编写同源 HTTP Client的失败测试。用 Mock 捕获相对 /api、Bearer、multipart 和 204；注入 401/403/404/409/413/415/422/429/500/503、断网及非 JSON 响应。
   - 依赖：T002、T041、T013。主要文件：`frontend/src/api/http.test.ts`、`frontend/tests/mocks/http.ts`。
   - 验证：执行 `pnpm --dir frontend exec vitest run src/api/http.test.ts`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-02、AC-18、AC-25；`plan.md` §3 前后端联动验证约束、核心 DTO 与错误语义。
 
-- [ ] T043 [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-25] [ARCH-06] [Phase 3] [Size: M] **绿灯** 实现统一 Client，归一 HTTP、网络和解析失败，保留 code、requestId、可见 batchId 与 issues。
+- [x] T043 [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-25] [ARCH-06] [Phase 3] [Size: M] **绿灯** 实现统一 Client，归一 HTTP、网络和解析失败，保留 code、requestId、可见 batchId 与 issues。
   - 依赖：T042。主要文件：`frontend/src/api/http.ts`、`frontend/src/api/types/error.ts`。
   - 验证：执行 `pnpm --dir frontend exec vitest run src/api/http.test.ts`。完成判据：FormData 边界由浏览器产生；失败态具有可识别原因，204 不触发 JSON 解析错误。来源：`spec.md` AC-02、AC-18、AC-25；`plan.md` §3 前后端联动验证约束、核心 DTO 与错误语义。
 
-- [ ] T044 [REQ-01] [AC-25] [ARCH-07] [Phase 3] [Size: S] **红灯** 编写会话 Service 与 Store的失败测试。以 session.json 验证登录、查询范围、登出、过期和重载；检查浏览器持久存储。断言登录传输模型与会话 Store 对应。
+- [x] T044 [REQ-01] [AC-25] [ARCH-07] [Phase 3] [Size: S] **红灯** 编写会话 Service 与 Store的失败测试。以 session.json 验证登录、查询范围、登出、过期和重载；检查浏览器持久存储。断言登录传输模型与会话 Store 对应。
   - 依赖：T043、T013。主要文件：`frontend/src/stores/session.test.ts`。
   - 验证：执行 `pnpm --dir frontend exec vitest run src/stores/session.test.ts`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-25；`plan.md` §3 页面与状态、§5 分层测试策略。
 
-- [ ] T045 [REQ-01] [AC-25] [ARCH-07] [Phase 3] [Size: M] **绿灯** 实现 /session 接入和 Pinia 内存会话，退出或 401 后清理令牌与范围。
+- [x] T045 [REQ-01] [AC-25] [ARCH-07] [Phase 3] [Size: M] **绿灯** 实现 /session 接入和 Pinia 内存会话，退出或 401 后清理令牌与范围。
   - 依赖：T044。主要文件：`frontend/src/services/session.ts`、`frontend/src/stores/session.ts`、`frontend/src/api/types/session.ts`。
   - 验证：执行 `pnpm --dir frontend exec vitest run src/stores/session.test.ts`。完成判据：可选择授权范围；刷新后重新认证，浏览器持久存储中无 JWT。来源：`spec.md` AC-25；`plan.md` §3 页面与状态、§5 分层测试策略。
 
-- [ ] T046 [REQ-02] [AC-02] [AC-18] [ARCH-06] [Phase 3] [Size: S] **红灯** 编写批次传输与模型转换的失败测试。共读 batch、rows、issue 样例，断言上传/提交参数和批次列表、详情、行分页映射；保留字符串修订号及逐行问题。
+### T042–T045 验证证据
+
+| 任务 | 红灯 | 绿灯 |
+| --- | --- | --- |
+| T042 → T043 | 21 项断言失败，命中尚未实现的请求与错误契约。 | 同组 21 项通过。相对 `/api`、Bearer、两种格式的 FormData 与 204 符合契约。错误保留状态、请求标识和获准批次的逐行问题。断网时提交只发送一次。 |
+| T044 → T045 | 先有 15 项断言失败。补充用例复现非 204 登出回执被视为成功，以及晚到的旧查询覆盖新授权范围。 | 17 项通过。覆盖三个会话路由、范围选择与撤权、到期及 401 清理、503 传播、迟到响应和持久存储检查。重载由新的 Pinia 实例模拟。 |
+
+使用 Node `24.22.3` 和 pnpm `12.22.0`。前端全量 Vitest 共 38 项通过，`typecheck` 与 `build` 均成功。浏览器端到端验收见 T060。
+
+- [x] T046 [REQ-02] [AC-02] [AC-18] [ARCH-06] [Phase 3] [Size: S] **红灯** 编写批次传输与模型转换的失败测试。共读 batch、rows、issue 样例，断言上传/提交参数和批次列表、详情、行分页映射；保留字符串修订号及逐行问题。
   - 依赖：T043、T037。主要文件：`frontend/src/services/imports.test.ts`。
   - 验证：执行 `pnpm --dir frontend exec vitest run src/services/imports.test.ts`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-02、AC-18；`plan.md` §3 前后端联动验证约束、核心 DTO 与错误语义。
 
-- [ ] T047 [REQ-02] [AC-02] [AC-18] [ARCH-06] [Phase 3] [Size: M] **绿灯** 实现 M1 批次 Service 和 TypeScript DTO，将获准响应转换成页面模型。
+- [x] T047 [REQ-02] [AC-02] [AC-18] [ARCH-06] [Phase 3] [Size: M] **绿灯** 实现 M1 批次 Service 和 TypeScript DTO，将获准响应转换成页面模型。
   - 依赖：T046。主要文件：`frontend/src/services/imports.ts`、`frontend/src/api/types/imports.ts`。
   - 验证：执行 `pnpm --dir frontend exec vitest run src/services/imports.test.ts`。完成判据：分页和范围参数正确，退回错误可关联批次，未知值与请求失败可区分。来源：`spec.md` AC-02、AC-18；`plan.md` §3 前后端联动验证约束、核心 DTO 与错误语义。
 
-- [ ] T048 [REQ-02] [AC-02] [AC-24] [ARCH-06] [Phase 3] [Size: S] **红灯** 编写发布查询模型转换的失败测试。共读 publication.json，验证列表/详情、获准出处、带偏移时间、null 和超出 JS 安全整数的人数。
+- [x] T048 [REQ-02] [AC-02] [AC-24] [ARCH-06] [Phase 3] [Size: S] **红灯** 编写发布查询模型转换的失败测试。共读 publication.json，验证列表/详情、获准出处、带偏移时间、null 和超出 JS 安全整数的人数。
   - 依赖：T043、T039。主要文件：`frontend/src/services/publications.test.ts`。
   - 验证：执行 `pnpm --dir frontend exec vitest run src/services/publications.test.ts`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-02、AC-24；`plan.md` §3 前后端联动验证约束、核心 DTO 与错误语义。
 
-- [ ] T049 [REQ-02] [AC-02] [AC-24] [ARCH-06] [Phase 3] [Size: M] **绿灯** 实现发布分页及详情 Service，按传输类型保存精确人数和日期。
+- [x] T049 [REQ-02] [AC-02] [AC-24] [ARCH-06] [Phase 3] [Size: M] **绿灯** 实现发布分页及详情 Service，按传输类型保存精确人数和日期。
   - 依赖：T048。主要文件：`frontend/src/services/publications.ts`、`frontend/src/api/types/publications.ts`。
   - 验证：执行 `pnpm --dir frontend exec vitest run src/services/publications.test.ts`。完成判据：人数无精度损失，空值保留，裁剪后的来源按原响应传递。来源：`spec.md` AC-02、AC-24；`plan.md` §3 前后端联动验证约束、核心 DTO 与错误语义。
 
-- [ ] T050 [REQ-02] [AC-02] [AC-18] [ARCH-07] [Phase 3] [Size: S] **红灯** 编写 M1 导入状态流的失败测试。用 Mock 驱动上传、批次列表/详情与行加载、提交成功或退回，以及切换授权范围；断言批次 ID 和 revision 来自响应。
+### T046–T049 验证证据
+
+| 任务 | 红灯 | 绿灯 |
+| --- | --- | --- |
+| T046 → T047 | 15 项断言失败，出现未实现错误，上传、提交、查询和错误断言均未满足。 | 同组 15 项通过。验证 Excel 和 CSV 文件参数、授权范围与分页、批次详情、超出 JS 安全整数的字符串修订号，以及 422 的可查询批次和逐行问题。合法空页、409、503 和无效响应可区分。 |
+| T048 → T049 | 8 项断言失败，出现未实现错误，发布查询及模型转换断言均未满足。 | 同组 8 项通过。保留服务端顺序、获准出处、取得时间偏移、精确人数及显式 `null`。省略字段保持省略，404、503 和无效响应显式失败。 |
+
+使用 Node `24.22.3` 和 pnpm `12.22.0`。前端全量 Vitest 共 61 项通过，`typecheck` 与 `build` 均成功。浏览器端到端验收见 T060。
+
+- [x] T050 [REQ-02] [AC-02] [AC-18] [ARCH-07] [Phase 3] [Size: S] **红灯** 编写 M1 导入状态流的失败测试。用 Mock 驱动上传、批次列表/详情与行加载、提交成功或退回，以及切换授权范围；断言批次 ID 和 revision 来自响应。
   - 依赖：T047、T045。主要文件：`frontend/src/stores/imports.test.ts`。
   - 验证：执行 `pnpm --dir frontend exec vitest run src/stores/imports.test.ts`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-02、AC-18；`plan.md` §3 页面与状态、§5 分层测试策略。
 
-- [ ] T051 [REQ-02] [AC-02] [AC-18] [ARCH-07] [Phase 3] [Size: M] **绿灯** 实现导入 Store 的范围、请求状态、批次定位及服务端结果同步。
+- [x] T051 [REQ-02] [AC-02] [AC-18] [ARCH-07] [Phase 3] [Size: M] **绿灯** 实现导入 Store 的范围、请求状态、批次定位及服务端结果同步。
   - 依赖：T050。主要文件：`frontend/src/stores/imports.ts`。
   - 验证：执行 `pnpm --dir frontend exec vitest run src/stores/imports.test.ts`。完成判据：成功和失败可区分；切换范围后不展示前一范围数据；文件与预览不进入持久存储。来源：`spec.md` AC-02、AC-18；`plan.md` §3 页面与状态、§5 分层测试策略。
 
-- [ ] T052 [REQ-01] [AC-25] [ARCH-07] [Phase 3] [Size: S] **红灯** 编写登录页及会话导航的失败测试。用 Vue Test Utils 验证有效/无效凭据、受保护路由、过期反馈与登录后返回原批次；覆盖非站内返回地址。
+### T050–T051 验证证据
+
+| 红灯 | 绿灯 |
+| --- | --- |
+| 初始 17 项断言失败，命中未实现的上传、查询、提交和范围隔离行为。补测复现 4 项失败，403 或 404 后仍留有已不可见的结果。 | 22 项通过。使用服务端批次 ID、字符串修订号和终态计数。422 保留获准的批次定位和行问题，可重新查询退回结果。切换范围后立即清除数据与错误，迟到响应及旧 JWT 的 401 不影响新上下文。文件及预览未写入浏览器持久存储。 |
+
+使用 Node `24.22.3` 和 pnpm `12.22.0`。前端全量 Vitest 共 83 项通过，`typecheck` 与 `build` 均成功。浏览器端到端验收见 T060。
+
+- [x] T052 [REQ-01] [AC-25] [ARCH-07] [Phase 3] [Size: S] **红灯** 编写登录页及会话导航的失败测试。用 Vue Test Utils 验证有效/无效凭据、受保护路由、过期反馈与登录后返回原批次；覆盖非站内返回地址。
   - 依赖：T045。主要文件：`frontend/src/pages/LoginPage.test.ts`。
   - 验证：执行 `pnpm --dir frontend exec vitest run src/pages/LoginPage.test.ts`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-25；`plan.md` §3 页面与状态、§5 分层测试策略。
 
-- [ ] T053 [REQ-01] [AC-25] [ARCH-07] [Phase 3] [Size: M] **绿灯** 实现 /login、范围选择和只接受站内路径的路由守卫。
+- [x] T053 [REQ-01] [AC-25] [ARCH-07] [Phase 3] [Size: M] **绿灯** 实现 /login、范围选择和只接受站内路径的路由守卫。
   - 依赖：T052。主要文件：`frontend/src/pages/LoginPage.vue`、`frontend/src/router/index.ts`、`frontend/src/App.vue`。
   - 验证：执行 `pnpm --dir frontend exec vitest run src/pages/LoginPage.test.ts`。完成判据：授权用户可进入选定范围，过期会话能重新登录并找回可访问页面。来源：`spec.md` AC-25；`plan.md` §3 页面与状态、§5 分层测试策略。
 
-- [ ] T054 [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-25] [ARCH-07] [Phase 3] [Size: S] **红灯** 编写批次列表与上传交互的失败测试。检查空列表、加载、失败重试、权限不足、双格式上传成功及 422 携 batchId 的跳转。
+### T052–T053 验证证据
+
+| 红灯 | 绿灯 |
+| --- | --- |
+| 18 项断言失败。入口未进入登录页，受保护路径直接加载，凭据表单、范围选择及过期返回行为缺失。 | 同组 18 项通过。401 凭据错误和 503 可区分，未登录只保留站内返回路径。JWT 到期或失效时回到登录页。重新登录后按最新授权范围复核目标，保留原批次的查询参数及锚点。站外地址、非导航路由和多个返回参数被拒绝。 |
+
+使用 Node `24.22.3` 和 pnpm `12.22.0`。前端全量 Vitest 共 101 项通过，`typecheck` 和 `build` 均成功。Chromium 使用生产构建和合成会话回执，验证深链接、到期后返回原批次、拒绝站外地址及授权范围选择。业务页面联调及浏览器端到端验收见 T055、T057、T059 和 T060。
+
+- [x] T054 [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-25] [ARCH-07] [Phase 3] [Size: S] **红灯** 编写批次列表与上传交互的失败测试。检查空列表、加载、失败重试、权限不足、双格式上传成功及 422 携 batchId 的跳转。
   - 依赖：T053、T051。主要文件：`frontend/src/pages/ImportListPage.test.ts`。
   - 验证：执行 `pnpm --dir frontend exec vitest run src/pages/ImportListPage.test.ts`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-02、AC-18、AC-25；`plan.md` §3 页面与状态、§5 分层测试策略。
 
-- [ ] T055 [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-25] [ARCH-07] [Phase 3] [Size: M] **绿灯** 实现范围内批次列表路由、分页及文件上传，按返回的批次 ID 打开预览或退回结果。
+- [x] T055 [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-25] [ARCH-07] [Phase 3] [Size: M] **绿灯** 实现范围内批次列表路由、分页及文件上传，按返回的批次 ID 打开预览或退回结果。
   - 依赖：T054。主要文件：`frontend/src/pages/ImportListPage.vue`、`frontend/src/router/index.ts`。
   - 验证：执行 `pnpm --dir frontend exec vitest run src/pages/ImportListPage.test.ts`。完成判据：用户能区分请求失败与空列表，获准的退回批次可查看行错误。来源：`spec.md` AC-02、AC-18、AC-25；`plan.md` §3 页面与状态、§5 分层测试策略。
 
-- [ ] T056 [REQ-02] [AC-02] [AC-18] [ARCH-07] [Phase 3] [Size: S] **红灯** 编写预览和提交结果交互的失败测试。覆盖 READY 预览、分页行、显式提交、终态计数及三类行错误定位，断言同一请求进行中禁用重复操作。
+### T054–T055 验证证据
+
+| 红灯 | 绿灯 |
+| --- | --- |
+| 10 项断言失败。批次路由仅显示标题，加载、分页、重试、权限反馈和上传交互缺失。 | 10 项通过。列表区分加载、空页、503 和 403，按服务端总数分页并保留页码。Excel 和 CSV 只发送一次。422 带批次 ID 时进入获准批次并显示回执行问题，缺少批次 ID 时在原列表显示问题。切换范围后旧响应无效。 |
+
+使用 Node `24.22.3` 和 pnpm `12.22.0`。前端全量 Vitest 共 111 项通过，`typecheck` 和 `build` 均成功。Chromium 使用生产构建、共享合成文件和模拟网关回执，验证浏览器生成的 multipart 边界、Excel 和 CSV 上传、422 跳转、503 重试、分页及窄屏布局。批次详情的服务端行分页与提交见 T056–T057。
+
+- [x] T056 [REQ-02] [AC-02] [AC-18] [ARCH-07] [Phase 3] [Size: S] **红灯** 编写预览和提交结果交互的失败测试。覆盖 READY 预览、分页行、显式提交、终态计数及三类行错误定位，断言同一请求进行中禁用重复操作。
   - 依赖：T055、T051。主要文件：`frontend/src/pages/ImportBatchPage.test.ts`。
   - 验证：执行 `pnpm --dir frontend exec vitest run src/pages/ImportBatchPage.test.ts`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-02、AC-18；`plan.md` §3 页面与状态、§5 分层测试策略。
 
-- [ ] T057 [REQ-02] [AC-02] [AC-18] [ARCH-07] [Phase 3] [Size: M] **绿灯** 实现批次详情路由，展示批次状态、获准字段、逐行问题和整批提交结果。
+- [x] T057 [REQ-02] [AC-02] [AC-18] [ARCH-07] [Phase 3] [Size: M] **绿灯** 实现批次详情路由，展示批次状态、获准字段、逐行问题和整批提交结果。
   - 依赖：T056。主要文件：`frontend/src/pages/ImportBatchPage.vue`、`frontend/src/router/index.ts`。
   - 验证：执行 `pnpm --dir frontend exec vitest run src/pages/ImportBatchPage.test.ts`。完成判据：可从退回结果定位行号、字段及原因，提交成功后显示服务端终态与生效数。来源：`spec.md` AC-02、AC-18；`plan.md` §3 页面与状态、§5 分层测试策略。
 
-- [ ] T058 [REQ-01] [REQ-02] [AC-02] [AC-24] [AC-25] [ARCH-07] [Phase 3] [Size: S] **红灯** 编写发布列表及详情展示的失败测试。覆盖分页、选中发布核对出处、未知人数/日期、缺权限、空态及故障。
+### T056–T057 验证证据
+
+| 红灯 | 绿灯 |
+| --- | --- |
+| 10 项断言失败。批次路由只显示详情标题或上传回执，未加载批次头和行明细，缺少分页、提交及结果反馈。 | 同组 10 项通过。READY 预览显示获准字段和出处，未知值及精确人数保留。提交只发送服务端字符串修订号，请求期间禁止重复操作，成功后显示 COMMITTED 和服务端计数。422 后重查获准批次和行明细，第 8、45、92 行显示字段和原因，退回批次的生效新增与更新数均为零。409 可刷新批次，行加载失败可重试，404 不请求批次行。 |
+
+使用 Node `24.22.3` 和 pnpm `12.22.0`。前端全量 Vitest 共 121 项通过，`typecheck` 和 `build` 均成功。Chromium 使用生产构建和模拟网关回执，验证窄屏 READY 预览、单次提交、终态计数，以及跨第 1、3、5 页定位三类行问题。真实网关联调与落库验收见 T060。
+
+- [x] T058 [REQ-01] [REQ-02] [AC-02] [AC-24] [AC-25] [ARCH-07] [Phase 3] [Size: S] **红灯** 编写发布列表及详情展示的失败测试。覆盖分页、选中发布核对出处、未知人数/日期、缺权限、空态及故障。
   - 依赖：T053、T049。主要文件：`frontend/src/pages/PublicationsPage.test.ts`。
   - 验证：执行 `pnpm --dir frontend exec vitest run src/pages/PublicationsPage.test.ts`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-02、AC-24、AC-25；`plan.md` §3 页面与状态、§5 分层测试策略。
 
-- [ ] T059 [REQ-01] [REQ-02] [AC-02] [AC-24] [AC-25] [ARCH-07] [Phase 3] [Size: M] **绿灯** 实现授权范围内招聘发布页面和详情视图，分别展示业务值、未知提示和请求失败。
+- [x] T059 [REQ-01] [REQ-02] [AC-02] [AC-24] [AC-25] [ARCH-07] [Phase 3] [Size: M] **绿灯** 实现授权范围内招聘发布页面和详情视图，分别展示业务值、未知提示和请求失败。
   - 依赖：T058。主要文件：`frontend/src/pages/PublicationsPage.vue`、`frontend/src/router/index.ts`。
   - 验证：执行 `pnpm --dir frontend exec vitest run src/pages/PublicationsPage.test.ts`。完成判据：可核对来源、取得时间和出处；空人数、空日期显示“未知”。来源：`spec.md` AC-02、AC-24、AC-25；`plan.md` §3 页面与状态、§5 分层测试策略。
 
-- [ ] T060 [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-25] [ARCH-10] [Phase 3] [Size: M] **出口** 执行 M1 浏览器验收，从同源入口登录，分别重置两库和授权，以 Excel、CSV 完成上传、预览、提交、批次与发布查询，并验证未授权上传和查询。
+### T058–T059 验证证据
+
+| 红灯 | 绿灯 |
+| --- | --- |
+| 11 项行为断言失败。占位路由只展示标题，缺少发布分页、详情、空态和请求失败反馈。 | 同组 11 项通过。服务端顺序和分页保留，已知人数保留字符串精度，`null` 人数及日期显示为“未知”，省略的字段不显示。详情可核对获准的来源渠道、取得时间、出处及脱敏岗位证据片段。403 隐藏记录，404 丢弃不可查看的发布，503 和网络故障可重试，翻页后忽略旧详情回执。 |
+
+使用 Node `24.22.3` 和 pnpm `12.22.0`。前端全量 Vitest 共 132 项通过，`typecheck` 和 `build` 成功。
+
+- [x] T060 [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-25] [ARCH-10] [Phase 3] [Size: M] **出口** 执行 M1 浏览器验收，从同源入口登录，分别重置两库和授权，以 Excel、CSV 完成上传、预览、提交、批次与发布查询，并验证未授权上传和查询。
   - 依赖：T057、T059、T041、T003。主要文件：`frontend/tests/e2e/manual-import.spec.ts`。
   - 验证：经 Nginx 同源入口运行 Playwright 的 manual-import.spec.ts，对照两次业务结果及正式库前后快照。另经 Vite 前端地址登录并请求批次，确认两种入口的 `/api` 均到达网关。完成判据：两格式有效结果、出处和未知值一致；100 行中精确指出三条错误且零写入；拒绝操作未披露记录。来源：`spec.md` AC-02、AC-18、AC-25；`plan.md` §3 前后端联动验证约束、§6 M1 网关登录与等价新增。
 
+### T060 验证证据
+
+使用 Playwright `1.65.1` 的 Chromium 经 Nginx HTTPS 访问生产构建，经 Vite 同源代理复验登录和批次。真实网关、用户和数据服务运行在 Java 8，基础设施为 Nacos `2.5.5`、Redis 7 和 MySQL `8.4.13`（InnoDB）。Compose 配置检查、`nginx -t` 和双库账号权限核对通过。Playwright 共 1 项通过，覆盖下列步骤。
+
+| 验收 | 实测 |
+| --- | --- |
+| AC-02 双格式等价 | Excel 和 CSV 分别清空两个业务库的数据并重置授权。预览各拟新增 2 条，此时正式表为空。提交后各生效 2 条，批次决策、招聘发布、取得时间和出处一致，留空人数及原始发布日期均显示“未知”。 |
+| AC-18 整批退回 | 两种 100 行样本均返回 422，页面逐项定位第 8、45、92 行的字段和原因，生效新增、更新均为 0。两张正式表的退回前后快照逐值相同。 |
+| AC-25 授权边界 | 同范围教师和其他范围数据分析员上传、查询列表与详情均返回 403，错误未附批次 ID、行问题或受限记录。 |
+| Vite 同源复验 | Vite 入口登录成功，携带 Bearer JWT 查询已生效批次。Nginx 与 Vite 的公开请求均获得网关请求标识，Nginx 对内部授权路径返回 404。 |
+
+复跑时以独立的 `forcast-m1-*` Compose 项目启动上述环境，按 T009 和 T034–T037 的顺序向空库应用迁移。设置 `M1_COMPOSE_PROJECT`、`PLAYWRIGHT_BASE_URL`（本机 Nginx HTTPS）、`M1_VITE_URL`（本机 Vite HTTP），以及 T005 清单中的三个合成账号密码及相应带 `{bcrypt}` 前缀的 `*_PASSWORD_HASH`。Vite 通过 `GATEWAY_URL` 指向同一网关的回环地址。用例会重置所选 Compose 项目的两个业务库数据。
+
+```bash
+pnpm --dir frontend exec playwright test tests/e2e/manual-import.spec.ts
+```
+
 ## Phase 4 · M2 · 发布识别、字段核验与整批结果
 
-- [ ] T061 [REQ-02] [AC-19] [AC-20] [AC-21] [AC-22] [AC-26] [ARCH-10] [Phase 4] [Size: S] **样本** 基于逐案逻辑数据为各案独立生成可上传的 Excel 和 UTF-8 CSV；样例含同文件原字节、跨文件跳过、同名不同发布、补录、未核验与同批冲突。
+- [x] T061 [REQ-02] [AC-19] [AC-20] [AC-21] [AC-22] [AC-26] [ARCH-10] [Phase 4] [Size: S] **样本** 基于逐案逻辑数据为各案独立生成可上传的 Excel 和 UTF-8 CSV；样例含同文件原字节、跨文件跳过、同名不同发布、补录、未核验与同批冲突。
   - 依赖：T060。主要文件：`tests/fixtures/imports/review-cases.json`、`tests/fixtures/imports/review-cases.xlsx`、`tests/fixtures/imports/review-cases.csv`、`backend/data-service/src/test/java/com/yt/data/parse/ImportCaseFiles.java`。
   - 验证：逐案读取两格式并比较逻辑行；重提时复用原文件字节，跨文件用例校验摘要不同。完成判据：两个示例文件可复核；其余各案可分别按格式生成，既有发布、预期行决策和正式库前后值可核对。来源：`spec.md` AC-19、AC-20、AC-21、AC-22、AC-26；`plan.md` §1 Spec 审查 B3、§5 表格驱动设计示例。
 
-- [ ] T062 [REQ-02] [AC-19] [AC-20] [ARCH-05] [Phase 4] [Size: S] **红灯** 编写发布识别与警告的失败测试。参数化核对同来源编号、相同原始链接、有出处但无可靠标识、同名不同标识；合成编号和链接仅去两端空白，保留大小写和查询参数。
+- [x] T062 [REQ-02] [AC-19] [AC-20] [ARCH-05] [Phase 4] [Size: S] **红灯** 编写发布识别与警告的失败测试。参数化核对同来源编号、相同原始链接、有出处但无可靠标识、同名不同标识；合成编号和链接仅去两端空白，保留大小写和查询参数。
   - 依赖：T061。主要文件：`backend/data-service/src/test/java/com/yt/data/service/PublicationMatcherTest.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=PublicationMatcherTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-19、AC-20；`plan.md` §2 状态流转与不变量、§5 表格驱动设计示例。
 
-- [ ] T063 [REQ-02] [AC-19] [AC-20] [ARCH-05] [Phase 4] [Size: M] **绿灯** 实现可靠标识匹配及同名候选提示，以稳定警告码区分疑似重复和缺可靠标识。
+- [x] T063 [REQ-02] [AC-19] [AC-20] [ARCH-05] [Phase 4] [Size: M] **绿灯** 实现可靠标识匹配及同名候选提示，以稳定警告码区分疑似重复和缺可靠标识。
   - 依赖：T062。主要文件：`backend/data-service/src/main/java/com/yt/data/service/PublicationMatcher.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=PublicationMatcherTest test`。完成判据：不同标识的同名发布分别保留；缺标识有出处可新增；已确认同次发布可进入内容比较。来源：`spec.md` AC-19、AC-20；`plan.md` §2 状态流转与不变量、§5 表格驱动设计示例。
 
-- [ ] T064 [REQ-02] [AC-26] [AC-19] [ARCH-05] [Phase 4] [Size: S] **红灯** 编写同批及双标识冲突的失败测试。断言同批同标识、人数 3 与 5 时标出两行和人数；两个标识分别命中不同已有发布时定位对应标识并提示核对源文件。
+### T061 验证证据
+
+`review-cases.json` 记录 8 个独立用例、预置发布、批次与行的预期结果以及正式发布前后值。仓库中的 `review-cases.xlsx` 和 `review-cases.csv` 是 AC-20 的三行上传示例。`ImportCaseFiles` 按用例和格式生成独立文件，重复上传引用同一份原始字节。`ImportCaseFilesTest` 共 12 项通过，使用生产解析器核对每案的字段值和逻辑行号，确认另一文件保留业务内容及可靠标识且 SHA-256 不同。
+
+### T062–T063 验证证据
+
+| 红灯 | 绿灯 |
+| --- | --- |
+| 14 项中 6 项行为断言失败，0 项执行错误、0 项跳过。最小可编译实现缺少同来源编号及原始链接命中、同名候选及缺可靠标识提示。 | 同组 14 项全部通过。编号按来源匹配，链接可跨来源匹配，两者均限于同一授权范围。比较只去首尾空白，保留大小写、内部空白和链接查询参数。同名候选不建立发布身份，缺标识与疑似重复使用各自的稳定警告码。 |
+
+两次运行的 `PublicationMatcherTest.java` SHA-256 均为 `6e98767415433fdb3adeec4844db23012d44ea8741706da0134727297caae647`。使用 JDK `1.8.0_514`、Maven Wrapper `3.9.16` 和专用 MySQL `8.4.13` 运行数据服务 `clean verify`，共 145 项通过，0 项失败、0 项执行错误、0 项跳过。发布识别接入预览编排由 T071 完成。
+
+- [x] T064 [REQ-02] [AC-26] [AC-19] [ARCH-05] [Phase 4] [Size: S] **红灯** 编写同批及双标识冲突的失败测试。断言同批同标识、人数 3 与 5 时标出两行和人数；两个标识分别命中不同已有发布时定位对应标识并提示核对源文件。
   - 依赖：T063。主要文件：`backend/data-service/src/test/java/com/yt/data/service/PublicationConflictTest.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=PublicationConflictTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-26、AC-19；`plan.md` §2 状态流转与不变量、§5 表格驱动设计示例、§1 Spec 审查 B3。
 
-- [ ] T065 [REQ-02] [AC-26] [AC-19] [ARCH-05] [Phase 4] [Size: M] **绿灯** 在预览决策前检测同批内容冲突和双标识归属冲突，返回受控行问题。
+- [x] T065 [REQ-02] [AC-26] [AC-19] [ARCH-05] [Phase 4] [Size: M] **绿灯** 在预览决策前检测同批内容冲突和双标识归属冲突，返回受控行问题。
   - 依赖：T064。主要文件：`backend/data-service/src/main/java/com/yt/data/service/PublicationConflict.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=PublicationConflictTest test`。完成判据：两类冲突均阻断整批，两个已有发布及其身份归属保持原样。来源：`spec.md` AC-26、AC-19；`plan.md` §2 状态流转与不变量、§5 表格驱动设计示例、§1 Spec 审查 B3。
 
-- [ ] T066 [REQ-02] [AC-19] [AC-21] [AC-22] [ARCH-05] [Phase 4] [Size: S] **红灯** 编写逐字段差异判定的失败测试。输入人数 3→5、原有学历本次为空、旧空新有、既有值相同及只变更来源；检查 SKIP 或逐项差异。
+- [x] T066 [REQ-02] [AC-19] [AC-21] [AC-22] [ARCH-05] [Phase 4] [Size: S] **红灯** 编写逐字段差异判定的失败测试。输入人数 3→5、原有学历本次为空、旧空新有、既有值相同及只变更来源；检查 SKIP 或逐项差异。
   - 依赖：T063。主要文件：`backend/data-service/src/test/java/com/yt/data/service/PublicationChangesTest.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=PublicationChangesTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-19、AC-21、AC-22；`plan.md` §2 状态流转与不变量、§5 表格驱动设计示例、§1 Spec 审查 B3。
 
-- [ ] T067 [REQ-02] [AC-19] [AC-21] [AC-22] [ARCH-05] [Phase 4] [Size: M] **绿灯** 从获准的非空业务字段计算更新集合，分离来源证据与业务内容。
+- [x] T067 [REQ-02] [AC-19] [AC-21] [AC-22] [ARCH-05] [Phase 4] [Size: M] **绿灯** 从获准的非空业务字段计算更新集合，分离来源证据与业务内容。
   - 依赖：T066。主要文件：`backend/data-service/src/main/java/com/yt/data/service/PublicationChanges.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=PublicationChangesTest test`。完成判据：新空白保留旧值，旧空新有也须核验；同业务内容为 SKIP。来源：`spec.md` AC-19、AC-21、AC-22；`plan.md` §2 状态流转与不变量、§5 表格驱动设计示例、§1 Spec 审查 B3。
 
-- [ ] T068 [REQ-02] [AC-19] [AC-20] [AC-23] [ARCH-03] [Phase 4] [Size: S] **红灯** 编写可靠标识和候选查询的失败测试。用真实 MySQL 验证同一授权范围内编号/链接唯一、不同范围隔离、同名候选集合及版本读取。
+- [x] T068 [REQ-02] [AC-19] [AC-20] [AC-23] [ARCH-03] [Phase 4] [Size: S] **红灯** 编写可靠标识和候选查询的失败测试。用真实 MySQL 验证同一授权范围内编号/链接唯一、不同范围隔离、同名候选集合及版本读取。
   - 依赖：T063。主要文件：`backend/data-service/src/test/java/com/yt/data/mapper/PublicationIdentityMapperTest.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=PublicationIdentityMapperTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-19、AC-20、AC-23；`plan.md` §2 事务与并发、§5 当前验收逐项映射。
 
-- [ ] T069 [REQ-02] [AC-19] [AC-20] [AC-23] [ARCH-03] [Phase 4] [Size: M] **绿灯** 建立可靠身份唯一约束及版本、候选查询，把获准标识关系绑定到已确认的发布。
+- [x] T069 [REQ-02] [AC-19] [AC-20] [AC-23] [ARCH-03] [Phase 4] [Size: M] **绿灯** 建立可靠身份唯一约束及版本、候选查询，把获准标识关系绑定到已确认的发布。
   - 依赖：T068。主要文件：`backend/data-service/src/main/resources/db/migration/V003__publication_identity.sql`、`backend/data-service/src/main/java/com/yt/data/mapper/PublicationIdentityMapper.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=PublicationIdentityMapperTest test`。完成判据：两个标识可指向同一发布；库约束阻止一个范围内的相同可靠标识重复归属。来源：`spec.md` AC-19、AC-20、AC-23；`plan.md` §2 事务与并发、§5 当前验收逐项映射。
 
-- [ ] T070 [REQ-02] [AC-19] [AC-20] [AC-21] [AC-22] [AC-26] [ARCH-02] [ARCH-05] [Phase 4] [Size: M] **红灯** 编写重复与差异预览编排的失败测试。对既有数据检查 INSERT/UPDATE/SKIP、警告、差异、双标识冲突；断言快照包含标识命中和未命中、发布版本、同名候选集合。
+- [x] T070 [REQ-02] [AC-19] [AC-20] [AC-21] [AC-22] [AC-26] [ARCH-02] [ARCH-05] [Phase 4] [Size: M] **红灯** 编写重复与差异预览编排的失败测试。对既有数据检查 INSERT/UPDATE/SKIP、警告、差异、双标识冲突；断言快照包含标识命中和未命中、发布版本、同名候选集合。
   - 依赖：T065、T067、T069。主要文件：`backend/data-service/src/test/java/com/yt/data/service/ReviewPreviewTest.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=ReviewPreviewTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-19、AC-20、AC-21、AC-22、AC-26；`plan.md` §2 事务与并发、§5 当前验收逐项映射、§2 状态流转与不变量。
 
-- [ ] T071 [REQ-02] [AC-19] [AC-20] [AC-21] [AC-22] [AC-26] [ARCH-02] [ARCH-05] [Phase 4] [Size: M] **绿灯** 在范围锁内读取已有发布，接入识别、比较和冲突规则，持久化授权投影、快照、待核验差异及批次状态。
+- [x] T071 [REQ-02] [AC-19] [AC-20] [AC-21] [AC-22] [AC-26] [ARCH-02] [ARCH-05] [Phase 4] [Size: M] **绿灯** 在范围锁内读取已有发布，接入识别、比较和冲突规则，持久化授权投影、快照、待核验差异及批次状态。
   - 依赖：T070。主要文件：`backend/data-service/src/main/java/com/yt/data/service/ImportPreviewService.java`、`backend/data-service/src/main/java/com/yt/data/mapper/ImportBatchMapper.java`、`backend/data-service/src/main/resources/db/migration/V004__preview_changes.sql`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=ReviewPreviewTest test`。完成判据：预览可恢复；待核验为 REVIEW_REQUIRED，冲突为 REJECTED，发布及身份无提前写入。来源：`spec.md` AC-19、AC-20、AC-21、AC-22、AC-26；`plan.md` §2 事务与并发、§5 当前验收逐项映射、§2 状态流转与不变量。
 
-- [ ] T072 [REQ-01] [REQ-02] [AC-19] [AC-25] [ARCH-03] [Phase 4] [Size: M] **红灯** 编写成功文件的幂等复用的失败测试。在真实 MySQL 对同范围同字节进行串行重传、重提；另测不同范围、前次退回和先撤权后重提。
+### T064–T071 验证证据
+
+| 任务 | 红灯实测 | 绿灯实测 |
+| --- | --- | --- |
+| T064–T065 冲突 | 4 项中 4 项行为断言失败。 | 4 项通过。同批共享可靠标识的行传递归组，人数冲突定位两行，双标识归属冲突定位两种标识并提示核对源文件。 |
+| T066–T067 字段差异 | 5 项中 3 项行为断言失败。 | 5 项通过。留空的学历保留旧值，旧空新有产生待核验差异，相同业务内容及只变更来源均为 `SKIP`，长整数保留原精度。 |
+| T068–T069 标识持久化 | 真实 MySQL 上 4 项中 4 项行为断言失败。 | 4 项通过。两种标识各自在同范围内唯一，跨范围隔离。外键拒绝其他发布或范围的证据，候选查询返回记录版本。 |
+| T070–T071 预览编排 | 真实 MySQL 上 7 项中 7 项行为断言失败。 | 同组 7 项通过，另补充 3 项回归。Excel 和 CSV 均可核对 `INSERT`、`UPDATE`、`SKIP`、命中与未命中、版本、同名候选及待核验差异。冲突退回时正式发布和标识保持原样。补充验证完整标识不符、旧空新有及旧来源撤权后的恢复。 |
+
+所有红灯均为业务断言失败，0 项执行错误、0 项跳过。使用 JDK `1.8.0_514`、Maven Wrapper `3.9.16` 和专用 MySQL `8.4.13`（InnoDB），依次应用既有迁移、`V003__publication_identity.sql` 和 `V004__preview_changes.sql` 后执行 `./backend/mvnw -f backend/pom.xml -pl data-service clean verify`，168 项通过，0 项失败、0 项跳过。预览兼容 M1 已生效但尚未登记可靠标识的来源证据。后续成功文件复用、字段核验及带 `UPDATE` 或 `SKIP` 的整批提交分别由 T072–T077 完成。
+
+- [x] T072 [REQ-01] [REQ-02] [AC-19] [AC-25] [ARCH-03] [Phase 4] [Size: M] **红灯** 编写成功文件的幂等复用的失败测试。在真实 MySQL 对同范围同字节进行串行重传、重提；另测不同范围、前次退回和先撤权后重提。
   - 依赖：T071。主要文件：`backend/data-service/src/test/java/com/yt/data/service/SuccessfulImportTest.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=SuccessfulImportTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-19、AC-25；`plan.md` §2 事务与并发、§5 当前验收逐项映射。
 
-- [ ] T073 [REQ-01] [REQ-02] [AC-19] [AC-25] [ARCH-03] [Phase 4] [Size: M] **绿灯** 以范围 ID 和原始字节 SHA-256 建唯一成功键，在锁内完成当次授权后优先查询；仅随正式提交事务写入成功键。
+- [x] T073 [REQ-01] [REQ-02] [AC-19] [AC-25] [ARCH-03] [Phase 4] [Size: M] **绿灯** 以范围 ID 和原始字节 SHA-256 建唯一成功键，在锁内完成当次授权后优先查询；仅随正式提交事务写入成功键。
   - 依赖：T072。主要文件：`backend/data-service/src/main/resources/db/migration/V005__successful_import.sql`、`backend/data-service/src/main/java/com/yt/data/mapper/SuccessfulImportMapper.java`、`backend/data-service/src/main/java/com/yt/data/service/ImportPreviewService.java`、`backend/data-service/src/main/java/com/yt/data/service/ImportSubmitService.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=SuccessfulImportTest test`。完成判据：重试返回原已生效批次，无第二次生效；拒绝或回滚不会占用成功键。来源：`spec.md` AC-19、AC-25；`plan.md` §2 事务与并发、§5 当前验收逐项映射。
 
-- [ ] T074 [REQ-01] [REQ-02] [AC-21] [AC-22] [AC-25] [ARCH-03] [Phase 4] [Size: M] **红灯** 编写字段核验集合替换的失败测试。覆盖部分保存、补齐、撤回、空依据、不可见差异、绑定错误和两页面旧修订号；Clock 固定核验时间。
+- [x] T074 [REQ-01] [REQ-02] [AC-21] [AC-22] [AC-25] [ARCH-03] [Phase 4] [Size: M] **红灯** 编写字段核验集合替换的失败测试。覆盖部分保存、补齐、撤回、空依据、不可见差异、绑定错误和两页面旧修订号；Clock 固定核验时间。
   - 依赖：T071。主要文件：`backend/data-service/src/test/java/com/yt/data/service/ConfirmationServiceTest.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=ConfirmationServiceTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-21、AC-22、AC-25；`plan.md` §2 事务与并发、§5 当前验收逐项映射。
 
-- [ ] T075 [REQ-01] [REQ-02] [AC-21] [AC-22] [AC-25] [ARCH-03] [Phase 4] [Size: M] **绿灯** 实现范围锁后批次锁，校验当前权限、状态及 revision，把依据绑定至批次版本、行及字段，由服务端记录主体和时间并递增修订号。
+- [x] T075 [REQ-01] [REQ-02] [AC-21] [AC-22] [AC-25] [ARCH-03] [Phase 4] [Size: M] **绿灯** 实现范围锁后批次锁，校验当前权限、状态及 revision，把依据绑定至批次版本、行及字段，由服务端记录主体和时间并递增修订号。
   - 依赖：T074。主要文件：`backend/data-service/src/main/java/com/yt/data/service/ConfirmationService.java`、`backend/data-service/src/main/java/com/yt/data/mapper/ConfirmationMapper.java`、`backend/data-service/src/main/resources/db/migration/V006__confirmations.sql`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=ConfirmationServiceTest test`。完成判据：保存后返回新 revision，部分/撤回为 REVIEW_REQUIRED，全量为 READY；旧页面和越权写入均无副作用。来源：`spec.md` AC-21、AC-22、AC-25；`plan.md` §2 事务与并发、§5 当前验收逐项映射。
 
-- [ ] T076 [REQ-02] [AC-19] [AC-20] [AC-21] [AC-22] [AC-26] [ARCH-03] [Phase 4] [Size: M] **红灯** 编写核验后的整批提交的失败测试。真实库混排新增、跳过和更新；另测新增与未核验行同批、双标识冲突、空白学历、旧空新有及采自另一来源的同一发布。
+- [x] T076 [REQ-02] [AC-19] [AC-20] [AC-21] [AC-22] [AC-26] [ARCH-03] [Phase 4] [Size: M] **红灯** 编写核验后的整批提交的失败测试。真实库混排新增、跳过和更新；另测新增与未核验行同批、双标识冲突、空白学历、旧空新有及采自另一来源的同一发布。
   - 依赖：T075、T073。主要文件：`backend/data-service/src/test/java/com/yt/data/service/ReviewedSubmitTest.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=ReviewedSubmitTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-19、AC-20、AC-21、AC-22、AC-26；`plan.md` §2 事务与并发、§5 当前验收逐项映射。
 
-- [ ] T077 [REQ-02] [AC-19] [AC-20] [AC-21] [AC-22] [AC-26] [ARCH-03] [Phase 4] [Size: M] **绿灯** 在锁内检查全部核验，先形成整批决策，再一次写入已核验字段、来源、获准标识关系、版本、依据与结果。
+- [x] T077 [REQ-02] [AC-19] [AC-20] [AC-21] [AC-22] [AC-26] [ARCH-03] [Phase 4] [Size: M] **绿灯** 在锁内检查全部核验，先形成整批决策，再一次写入已核验字段、来源、获准标识关系、版本、依据与结果。
   - 依赖：T076。主要文件：`backend/data-service/src/main/java/com/yt/data/service/ImportSubmitService.java`、`backend/data-service/src/main/java/com/yt/data/mapper/PublicationMapper.java`、`backend/data-service/src/main/java/com/yt/data/mapper/PublicationIdentityMapper.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=ReviewedSubmitTest test`。完成判据：成功可追到每项变更依据；SKIP 保留批次来源且不改业务值；有未核验项则记录行和字段并零生效。来源：`spec.md` AC-19、AC-20、AC-21、AC-22、AC-26；`plan.md` §2 事务与并发、§5 当前验收逐项映射。
 
-- [ ] T078 [REQ-01] [REQ-02] [AC-21] [AC-22] [AC-25] [ARCH-06] [Phase 4] [Size: S] **红灯** 编写核验 HTTP 契约的失败测试。验证 PUT confirmations 的 revision、行/字段/basis 集合；覆盖部分/全部成功、非法主体/时间/拟写入值、无权限、404、409、422。
+- [x] T078 [REQ-01] [REQ-02] [AC-21] [AC-22] [AC-25] [ARCH-06] [Phase 4] [Size: S] **红灯** 编写核验 HTTP 契约的失败测试。验证 PUT confirmations 的 revision、行/字段/basis 集合；覆盖部分/全部成功、非法主体/时间/拟写入值、无权限、404、409、422。
   - 依赖：T075、T077。主要文件：`backend/data-service/src/test/java/com/yt/data/controller/ConfirmationControllerTest.java`、`tests/fixtures/contracts/confirmations.json`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=ConfirmationControllerTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-21、AC-22、AC-25；`plan.md` §3 REST 路由、核心 DTO 与错误语义。
 
-- [ ] T079 [REQ-01] [REQ-02] [AC-21] [AC-22] [AC-25] [ARCH-06] [Phase 4] [Size: M] **绿灯** 实现核验集合替换路由和结果映射，批次行返回获准的旧值、拟更新值、核验人、时间及依据。
+- [x] T079 [REQ-01] [REQ-02] [AC-21] [AC-22] [AC-25] [ARCH-06] [Phase 4] [Size: M] **绿灯** 实现核验集合替换路由和结果映射，批次行返回获准的旧值、拟更新值、核验人、时间及依据。
   - 依赖：T078。主要文件：`backend/data-service/src/main/java/com/yt/data/controller/ConfirmationController.java`、`backend/data-service/src/main/java/com/yt/data/controller/ImportDtoMapper.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=ConfirmationControllerTest test`。完成判据：客户端只能提交指定字段；核验数据按授权查阅，旧修订号返回 BATCH_REVISION_CONFLICT。来源：`spec.md` AC-21、AC-22、AC-25；`plan.md` §3 REST 路由、核心 DTO 与错误语义。
 
-- [ ] T080 [REQ-02] [AC-19] [AC-22] [AC-26] [ARCH-06] [Phase 4] [Size: S] **红灯** 编写重复提交和业务退回 HTTP 契约的失败测试。覆盖再次上传 200 原结果、新预览 201、submit 重试 200、未核验及冲突 422，核对行级码、终态计数与可见 batchId。 比对同一批次的行分页中获准的核验依据及警告。
+- [x] T080 [REQ-02] [AC-19] [AC-22] [AC-26] [ARCH-06] [Phase 4] [Size: S] **红灯** 编写重复提交和业务退回 HTTP 契约的失败测试。覆盖再次上传 200 原结果、新预览 201、submit 重试 200、未核验及冲突 422，核对行级码、终态计数与可见 batchId。 比对同一批次的行分页中获准的核验依据及警告。
   - 依赖：T073、T077、T079。主要文件：`backend/data-service/src/test/java/com/yt/data/controller/ImportDecisionContractTest.java`、`tests/fixtures/contracts/review-result.json`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=ImportDecisionContractTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-19、AC-22、AC-26；`plan.md` §3 REST 路由、核心 DTO 与错误语义。
 
-- [ ] T081 [REQ-02] [AC-19] [AC-22] [AC-26] [ARCH-06] [Phase 4] [Size: M] **绿灯** 接入原批次复用和业务退回状态，映射稳定的 UNCONFIRMED_UPDATE 与 DUPLICATE_CONTENT_CONFLICT。
+- [x] T081 [REQ-02] [AC-19] [AC-22] [AC-26] [ARCH-06] [Phase 4] [Size: M] **绿灯** 接入原批次复用和业务退回状态，映射稳定的 UNCONFIRMED_UPDATE 与 DUPLICATE_CONTENT_CONFLICT。
   - 依赖：T080。主要文件：`backend/data-service/src/main/java/com/yt/data/controller/ImportWriteController.java`、`backend/data-service/src/main/java/com/yt/data/controller/ApiExceptionHandler.java`、`backend/data-service/src/main/java/com/yt/data/controller/ImportDtoMapper.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=ImportDecisionContractTest test`。完成判据：HTTP 状态、批次 ID、计数与行问题匹配共享样例；退回的生效新增与更新均为零。来源：`spec.md` AC-19、AC-22、AC-26；`plan.md` §3 REST 路由、核心 DTO 与错误语义。
+
+### T072–T081 验证证据
+
+| 任务 | 红灯实测 | 绿灯实测 |
+| --- | --- | --- |
+| T072–T073 成功文件 | 4 项中 2 项断言失败，双格式重传得到新批次。 | 4 项通过。同范围同字节重传及重提返回原批次，跨范围可独立提交，退回及撤权不产生新成功键。迁移回填验证显示，既有待提交、退回、已生效三个样本中只有已生效批次登记。 |
+| T074–T075 字段核验 | 6 项行为断言失败，核验集合没有保存或拒绝。 | 6 项通过。部分、补齐、撤回正确切换状态和修订号，固定时钟核对服务端核验时间。空依据、无效绑定、旧页面和撤权均无副作用。 |
+| T076–T077 整批提交 | 7 项中 6 项断言失败，已核验更新和跳过仍被旧提交逻辑拒绝，未核验提交没有存储退回。 | 7 项通过。双格式混合提交增、跳、改，核验字段与出处、来源、标识和成功键同事务生效。未核验和双标识冲突不产生正式写入，已核验字段不会覆盖变化后的正式版本。部分正式写入后故障的回归也确认成功键未落库。 |
+| T078–T079 核验 HTTP | 5 项中 5 项契约断言失败。 | 同组 5 项通过，另补充 1 项撤权后的投影测试。PUT 拒绝客户端指定核验人、时间和拟更新值，差异及依据依当前来源权限展示。 |
+| T080–T081 提交回执 | 4 项中 2 项断言失败，未核验回执为 200，冲突回执缺少获准行问题。 | 4 项通过。新预览 201，原成功结果 200，业务退回 422，回执和分页使用共享样例中的行级码、计数、批次标识、获准核验依据及警告。 |
+
+红灯均无执行错误、无跳过。使用真实 JDK 8、Maven Wrapper `3.9.16` 和专用 MySQL `8.4.13`（InnoDB），在既有迁移后应用 `V005__successful_import.sql` 和 `V006__confirmations.sql`，执行数据服务 `clean verify` 共 195 项通过，0 失败、0 错误、0 跳过。网关 `GatewayErrorTest` 9 项通过。完整快照过期的终态和 HTTP 回执仍依 T089–T092 验收。
 
 ## Phase 5 · M2 · 核验交互与端到端验收
 
