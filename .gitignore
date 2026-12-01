@@ -8,3 +8,4 @@ frontend/test-results/
 /.env
 deploy/.env
 .vscode/
+.idea/
