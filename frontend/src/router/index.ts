@@ -1,0 +1,63 @@
+import type { Pinia } from 'pinia'
+import { createRouter, createWebHistory, type RouteLocationRaw, type Router, type RouterHistory } from 'vue-router'
+import type { SessionView } from '../api/types/session'
+import { useSessionStore } from '../stores/session'
+
+export function authorizedScope(session: SessionView | undefined, scopeId: unknown) {
+  return typeof scopeId === 'string' ? session?.scopes.find(({ id }) => id === scopeId) : undefined
+}
+
+export function loginLocation(redirect: string, reason?: 'expired' | 'scope-denied'): RouteLocationRaw {
+  return { name: 'login', query: { redirect, reason } }
+}
+
+// Implements: [REQ-01] [AC-25]. A return address must resolve to a protected app route.
+export function resolveReturnRoute(router: Router, value: unknown) {
+  if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//')) return
+  const path = value.split(/[?#]/, 1)[0]
+  if (/[\u0000-\u0020\u007f\\]|%2f|%5c/i.test(path)) return
+  const target = router.resolve(value)
+  if (target.meta.requiresSession) return target
+}
+
+// Implements: [REQ-01] [AC-25] [INV-01]
+export function createAppRouter(pinia: Pinia, history: RouterHistory = createWebHistory()) {
+  const scopePath = '/scopes/:scopeId(\\d+)'
+  const router = createRouter({
+    history,
+    routes: [
+      { path: '/', redirect: { name: 'login' } },
+      { path: '/login', name: 'login', component: () => import('../pages/LoginPage.vue') },
+      {
+        path: `${scopePath}/imports`, name: 'import-batches',
+        component: () => import('../pages/ImportListPage.vue'), meta: { requiresSession: true },
+      },
+      {
+        path: `${scopePath}/imports/:batchId(\\d+)`, name: 'import-batch',
+        component: () => import('../pages/ImportBatchPage.vue'), meta: { requiresSession: true },
+      },
+      {
+        path: `${scopePath}/recruitment-publications`, name: 'recruitment-publications',
+        component: () => import('../pages/PublicationsPage.vue'), meta: { requiresSession: true },
+      },
+      { path: '/:pathMatch(.*)*', redirect: { name: 'login' } },
+    ],
+  })
+
+  router.beforeEach((to) => {
+    if (!to.meta.requiresSession) return
+    const session = useSessionStore(pinia)
+    const { accessToken, expiresAt } = session
+    if (accessToken === undefined || expiresAt === undefined) return loginLocation(to.fullPath)
+    if (Date.parse(expiresAt) <= Date.now()) {
+      session.invalidateSession(accessToken)
+      return loginLocation(to.fullPath, 'expired')
+    }
+
+    const scope = authorizedScope(session.session, to.params.scopeId)
+    if (scope === undefined) return loginLocation(to.fullPath, 'scope-denied')
+    session.selectScope(scope.id)
+  })
+
+  return router
+}
