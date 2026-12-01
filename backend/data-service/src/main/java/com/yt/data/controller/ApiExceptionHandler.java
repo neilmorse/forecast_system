@@ -23,6 +23,9 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
+
+import static com.yt.data.service.ImportQueryService.MAX_PAGE_SIZE;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -33,11 +36,18 @@ public class ApiExceptionHandler {
         this.dto = dto;
     }
 
-    // Implements: [REQ-02] [AC-18] [AC-25]. Only projected diagnostics and identifiers enter a receipt.
+    // Implements: [REQ-02] [AC-18] [AC-22] [AC-25] [AC-26]. Complete row diagnostics remain in the paged result.
     @ExceptionHandler(ImportRejected.class)
     ResponseEntity<ErrorResponse> rejected(ImportRejected rejected) {
         String batchId = rejected.visible.map(batch -> Long.toString(batch.summary.batch.id)).orElse(null);
-        List<Issue> issues = rejected.visible.map(batch -> batch.issues).orElse(Collections.emptyList());
+        List<Issue> issues = rejected.visible.map(batch -> {
+            if (!batch.issues.isEmpty()) {
+                return batch.issues;
+            }
+            return batch.rows.stream().flatMap(row -> row.issues.stream())
+                    .filter(issue -> "UNCONFIRMED_UPDATE".equals(issue.code) || "DUPLICATE_CONTENT_CONFLICT".equals(issue.code))
+                    .limit(MAX_PAGE_SIZE).collect(Collectors.toList());
+        }).orElse(Collections.emptyList());
         return ResponseEntity.unprocessableEntity().body(dto.toError(HttpStatus.UNPROCESSABLE_ENTITY.name(),
                 "导入批次不可提交", requestId(), batchId, issues));
     }

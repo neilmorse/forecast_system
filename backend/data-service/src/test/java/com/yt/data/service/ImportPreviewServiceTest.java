@@ -4,6 +4,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yt.data.mapper.ImportBatchMapper;
 import com.yt.data.mapper.ImportBatchMapper.Batch;
 import com.yt.data.mapper.ImportBatchMapper.Row;
+import com.yt.data.mapper.PublicationIdentityMapper;
+import com.yt.data.mapper.PublicationMapper;
+import com.yt.data.mapper.SuccessfulImportMapper;
 import com.yt.data.mapper.SourcePolicyMapper;
 import com.yt.data.mapper.SourcePolicyMapper.SourceUse;
 import com.yt.data.parse.CsvImportParser;
@@ -60,8 +63,13 @@ class ImportPreviewServiceTest {
     private final ImportBatchMapper batches = mock(ImportBatchMapper.class);
     private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
     private final ObjectMapper json = new ObjectMapper();
+    private final SourcePolicy sourcePolicy = new SourcePolicy(scopes, json);
+    private final PublicationMapper publications = mock(PublicationMapper.class);
+    private final PublicationQueryService publicationQueries = new PublicationQueryService(authorization, publications, scopes, sourcePolicy);
     private final ImportPreviewService service = new ImportPreviewService(authorization, scopes,
-            new SourcePolicy(scopes, json), batches, transactions, json,
+            sourcePolicy, batches, new ReviewPreview(mock(PublicationIdentityMapper.class), publications,
+            publicationQueries, sourcePolicy), new SuccessfulImports(mock(SuccessfulImportMapper.class), batches,
+            new ImportBatchVisibility(batches, scopes, sourcePolicy, json, publicationQueries), sourcePolicy), transactions, json,
             new CsvImportParser(), new ExcelImportParser(), new ImportRowValidator(), "1MB");
     private final Jwt jwt = Jwt.withTokenValue("synthetic").header("alg", "RS256").subject("10101").build();
 

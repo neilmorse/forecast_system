@@ -67,39 +67,50 @@ public class PublicationQueryService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
-    private Map<Long, DisplayPolicy> policies(long scopeId) {
+    Map<Long, DisplayPolicy> policies(long scopeId) {
         return policies.findDisplayPolicies(scopeId).stream()
                 .collect(Collectors.toMap(policy -> policy.sourceId, Function.identity()));
     }
 
-    private Optional<PublicationProjection> project(Publication publication, Map<Long, DisplayPolicy> policies) {
+    boolean isVisible(long scopeId, long publicationId, Map<Long, DisplayPolicy> policies) {
+        return publications.findPublication(scopeId, publicationId).flatMap(publication -> project(publication, policies)).isPresent();
+    }
+
+    Optional<PublicationProjection> project(Publication publication, Map<Long, DisplayPolicy> policies) {
         List<Evidence> evidence = publications.findEffectiveEvidence(publication.scopeId, publication.id);
         if (evidence.isEmpty()) {
             return Optional.empty();
         }
         List<Map<String, String>> sources = new ArrayList<>();
-        Map<String, String> fields = Collections.emptyMap();
-        for (int i = 0; i < evidence.size(); i++) {
-            Evidence item = evidence.get(i);
+        Map<Long, Set<String>> fieldsByEvidence = new LinkedHashMap<>();
+        for (Evidence item : evidence) {
             DisplayPolicy policy = policies.get(item.sourceId);
             if (policy == null) {
                 continue;
             }
             Set<String> allowed = sourcePolicy.displayFields(item.sourceId, policy.displayFields);
-            // M1 stores the original evidence with each new publication.
-            if (i == 0) {
-                fields = projectFields(publication, allowed);
-            }
+            fieldsByEvidence.put(item.id, allowed);
             Map<String, String> source = projectEvidence(item, policy.sourceChannel, allowed);
             if (!source.isEmpty()) {
                 sources.add(source);
             }
         }
+        // Implements: [AC-21] [AC-24] [INV-01]. M1 fields without an association retain their original evidence.
+        Map<String, Long> fieldEvidence = publications.findFieldSources(publication.scopeId, publication.id).stream()
+                .collect(Collectors.toMap(source -> source.field, source -> source.evidenceId));
+        Map<String, String> fields = new LinkedHashMap<>();
+        publicationFields(publication).forEach((field, value) -> {
+            long evidenceId = fieldEvidence.getOrDefault(field, evidence.get(0).id);
+            if (fieldsByEvidence.getOrDefault(evidenceId, Collections.emptySet()).contains(field)
+                    && (value != null || "publishedOn".equals(field) || "headcount".equals(field))) {
+                fields.put(field, value);
+            }
+        });
         return fields.isEmpty() && sources.isEmpty() ? Optional.empty()
                 : Optional.of(new PublicationProjection(publication.id, publication.effectiveAt, fields, sources));
     }
 
-    private static Map<String, String> projectFields(Publication p, Set<String> allowed) {
+    static Map<String, String> publicationFields(Publication p) {
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("companyName", p.companyName);
         fields.put("jobTitle", p.jobTitle);
@@ -113,13 +124,7 @@ public class PublicationQueryService {
         fields.put("skillRequirements", p.skillRequirements);
         fields.put("toolRequirements", p.toolRequirements);
         fields.put("engineeringCapabilities", p.engineeringCapabilities);
-        Map<String, String> visible = SourcePolicy.project(fields, allowed);
-        for (String unknown : new String[]{"publishedOn", "headcount"}) {
-            if (allowed.contains(unknown)) {
-                visible.putIfAbsent(unknown, null);
-            }
-        }
-        return visible;
+        return fields;
     }
 
     private static Map<String, String> projectEvidence(Evidence evidence, String channel, Set<String> allowed) {

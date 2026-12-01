@@ -25,7 +25,7 @@ import static com.yt.data.security.AuthorizationClient.Action.QUERY_RESULT;
 
 @Service
 public class ImportQueryService {
-    private static final int MAX_PAGE_SIZE = 100;
+    public static final int MAX_PAGE_SIZE = 100;
     private final AuthorizationClient authorization;
     private final ImportBatchMapper batches;
     private final ImportBatchVisibility visibility;

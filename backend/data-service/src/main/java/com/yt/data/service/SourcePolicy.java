@@ -1,12 +1,18 @@
 package com.yt.data.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yt.data.mapper.SourcePolicyMapper;
+import com.yt.data.mapper.ImportBatchMapper.Row;
+import com.yt.data.mapper.ImportBatchMapper.FieldChange;
+import com.yt.data.mapper.SourcePolicyMapper.DisplayPolicy;
 import com.yt.data.mapper.SourcePolicyMapper.SourceUse;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Arrays;
 import java.util.Collections;
@@ -18,6 +24,7 @@ import java.util.stream.Collectors;
 
 @Service
 public class SourcePolicy {
+    private static final TypeReference<Map<String, String>> ROW_FIELDS = new TypeReference<Map<String, String>>() { };
     private static final String DESCRIPTION_EXCERPT = "descriptionExcerpt";
     private static final String SOURCE_CHANNEL = "sourceChannel";
     private static final String SKILL_LINE_PREFIX = "技能：";
@@ -82,8 +89,57 @@ public class SourcePolicy {
         }
     }
 
+    // Implements: [AC-24] [AC-25]. Replay and submission use the same current source checks.
+    Map<String, String> checkRetainedRow(Row row) {
+        Map<String, String> fields;
+        try {
+            fields = json.readValue(row.fields, ROW_FIELDS);
+        } catch (JsonProcessingException failure) {
+            throw new IllegalStateException("导入行的受控字段无效，行号 " + row.rowNumber, failure);
+        }
+        if (row.sourceId != null) {
+            Set<String> retained = new HashSet<>(fields.keySet());
+            retained.add(SOURCE_CHANNEL);
+            if (row.obtainedAt != null) retained.add("obtainedAt");
+            if (row.sourcePublicationNumber != null) retained.add("sourcePublicationNumber");
+            if (row.originalUrl != null) retained.add("originalUrl");
+            if (row.provenance != null) retained.add("provenance");
+            try {
+                checkRetainedSource(row.scopeId, row.sourceId, retained);
+            } catch (AccessDeniedException denied) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "来源用途不允许访问", denied);
+            }
+        }
+        return fields;
+    }
+
     Set<String> displayFields(long sourceId, String configured) {
         return allowedFields(sourceId, configured, "display_fields");
+    }
+
+    // Implements: [AC-21] [AC-25] [INV-01]. The old and proposed value have independent evidence.
+    boolean canDisplayChange(FieldChange change, Map<Long, DisplayPolicy> policies) {
+        return allowsField(policies.get(change.sourceId), change.field, false)
+                && (change.previousValue == null || allowsField(policies.get(change.previousSourceId), change.field, false));
+    }
+
+    boolean canDisplayBasis(FieldChange change, Map<Long, DisplayPolicy> policies) {
+        return allowsField(policies.get(change.sourceId), "confirmationBasis", false)
+                && (change.previousValue == null || allowsField(policies.get(change.previousSourceId), "confirmationBasis", false));
+    }
+
+    boolean canConfirm(FieldChange change, Map<Long, DisplayPolicy> policies) {
+        return canDisplayChange(change, policies) && canDisplayBasis(change, policies)
+                && allowsField(policies.get(change.sourceId), "confirmationBasis", true)
+                && (change.previousValue == null || allowsField(policies.get(change.previousSourceId), "confirmationBasis", true));
+    }
+
+    private boolean allowsField(DisplayPolicy policy, String field, boolean retention) {
+        if (policy == null) {
+            return false;
+        }
+        return retention ? allowedFields(policy.sourceId, policy.retainFields, "retain_fields").contains(field)
+                : displayFields(policy.sourceId, policy.displayFields).contains(field);
     }
 
     private Set<String> allowedFields(long sourceId, String fieldCodes, String column) {

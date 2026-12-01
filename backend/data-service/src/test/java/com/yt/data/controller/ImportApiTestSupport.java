@@ -53,7 +53,8 @@ abstract class ImportApiTestSupport {
     @AfterEach
     void deletesOnlyTheTestScope() {
         if (scopeId != 0) {
-            for (String table : new String[] {"publication_source", "import_row", "import_batch",
+            for (String table : new String[] {"successful_import", "import_field_change", "publication_field_source",
+                    "publication_identifier", "publication_source", "import_row", "import_batch",
                     "recruitment_publication", "scope_source_policy", "scope_control"}) {
                 jdbc.update("DELETE FROM " + table + " WHERE scope_id=?", scopeId);
             }

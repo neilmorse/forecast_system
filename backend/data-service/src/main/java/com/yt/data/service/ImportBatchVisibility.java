@@ -5,6 +5,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yt.data.mapper.ImportBatchMapper;
 import com.yt.data.mapper.ImportBatchMapper.Batch;
+import com.yt.data.mapper.ImportBatchMapper.FieldChange;
 import com.yt.data.mapper.ImportBatchMapper.Row;
 import com.yt.data.mapper.SourcePolicyMapper;
 import com.yt.data.mapper.SourcePolicyMapper.DisplayPolicy;
@@ -12,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.ZoneOffset;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -31,13 +33,15 @@ public class ImportBatchVisibility {
     private final SourcePolicyMapper sourcePolicies;
     private final SourcePolicy sourcePolicy;
     private final ObjectMapper json;
+    private final PublicationQueryService publicationQueries;
 
     public ImportBatchVisibility(ImportBatchMapper batches, SourcePolicyMapper sourcePolicies, SourcePolicy sourcePolicy,
-                                 ObjectMapper json) {
+                                 ObjectMapper json, PublicationQueryService publicationQueries) {
         this.batches = batches;
         this.sourcePolicies = sourcePolicies;
         this.sourcePolicy = sourcePolicy;
         this.json = json;
+        this.publicationQueries = publicationQueries;
     }
 
     // Implements: [INV-01] [AC-18] [AC-24] [AC-25]. The caller checks the current role and scope.
@@ -66,18 +70,23 @@ public class ImportBatchVisibility {
             }
         }
         List<RowProjection> visible = new ArrayList<>();
+        Map<Integer, List<FieldChange>> changes = stored.stream().anyMatch(row -> "UPDATE".equals(row.action))
+                ? batches.findChanges(batch.scopeId, batch.id).stream().collect(Collectors.groupingBy(change -> change.rowNumber))
+                : Collections.emptyMap();
         for (Row row : stored) {
-            projectRow(row, policies.get(row.sourceId)).ifPresent(visible::add);
+            projectRow(row, policies.get(row.sourceId), policies, changes.getOrDefault(row.rowNumber, Collections.emptyList()))
+                    .ifPresent(visible::add);
         }
         return visible.isEmpty() ? Optional.empty()
                 : Optional.of(new BatchProjection(batch, visible, Collections.emptyList()));
     }
 
-    private Optional<RowProjection> projectRow(Row row, DisplayPolicy policy) {
+    private Optional<RowProjection> projectRow(Row row, DisplayPolicy policy, Map<Long, DisplayPolicy> policies,
+                                                List<FieldChange> changes) {
         if (row.sourceId == null && row.sourceMissing) {
             List<Issue> issues = rowIssues(row);
             return issues.isEmpty() ? Optional.empty() : Optional.of(new RowProjection(row.rowNumber, null, null,
-                    Collections.emptyMap(), Collections.emptyList(), issues));
+                    Collections.emptyMap(), Collections.emptyList(), Collections.emptyList(), issues));
         }
         if (policy == null) {
             return Optional.empty();
@@ -100,6 +109,13 @@ public class ImportBatchVisibility {
             return Optional.empty();
         }
         Long publicationId = fields.isEmpty() ? null : row.publicationId;
+        String action = row.action;
+        // Implements: [INV-01] [AC-25]. The new row's source cannot authorize an existing publication.
+        if (row.publicationId != null && !"INSERT".equals(action)
+                && !publicationQueries.isVisible(row.scopeId, row.publicationId, policies)) {
+            publicationId = null;
+            action = null;
+        }
         if (visibleContent) {
             for (String unknownField : new String[] {"headcount", "publishedOn"}) {
                 if (allowed.contains(unknownField)) {
@@ -108,10 +124,15 @@ public class ImportBatchVisibility {
             }
         }
         List<Map<String, String>> sources = source.isEmpty() ? Collections.emptyList() : Collections.singletonList(source);
-        return Optional.of(new RowProjection(row.rowNumber, row.action, publicationId, fields, sources, issues));
+        // Implements: [AC-21] [AC-24] [AC-25]. Never expose either value or the basis through another source's grant.
+        List<FieldChangeProjection> visibleChanges = action == null ? Collections.emptyList() : changes.stream()
+                .filter(change -> sourcePolicy.canDisplayChange(change, policies))
+                .map(change -> new FieldChangeProjection(change, sourcePolicy.canDisplayBasis(change, policies)))
+                .collect(Collectors.toList());
+        return Optional.of(new RowProjection(row.rowNumber, action, publicationId, fields, sources, visibleChanges, issues));
     }
 
-    private List<Issue> rowIssues(Row row) {
+    List<Issue> rowIssues(Row row) {
         List<Issue> issues = read(row.issues, ISSUES);
         issues.forEach(issue -> issue.rowNumber = row.rowNumber);
         return issues;
@@ -172,18 +193,46 @@ public class ImportBatchVisibility {
         public final Long publicationId;
         public final Map<String, String> fields;
         public final List<Map<String, String>> sources;
+        public final List<FieldChangeProjection> changes;
         public final List<Issue> warnings;
         public final List<Issue> issues;
 
         private RowProjection(int rowNumber, String action, Long publicationId, Map<String, String> fields,
-                              List<Map<String, String>> sources, List<Issue> issues) {
+                              List<Map<String, String>> sources, List<FieldChangeProjection> changes, List<Issue> issues) {
             this.rowNumber = rowNumber;
             this.action = action;
             this.publicationId = publicationId;
             this.fields = fields;
             this.sources = sources;
+            this.changes = changes;
             this.warnings = issues.stream().filter(issue -> "WARNING".equals(issue.severity)).collect(Collectors.toList());
             this.issues = issues.stream().filter(issue -> !"WARNING".equals(issue.severity)).collect(Collectors.toList());
+        }
+    }
+
+    public static final class FieldChangeProjection {
+        public final String field;
+        public final String previousValue;
+        public final String proposedValue;
+        public final ConfirmationProjection confirmation;
+
+        private FieldChangeProjection(FieldChange change, boolean displayBasis) {
+            this.field = change.field;
+            this.previousValue = change.previousValue;
+            this.proposedValue = change.proposedValue;
+            this.confirmation = displayBasis && change.confirmedBy != null ? new ConfirmationProjection(change) : null;
+        }
+    }
+
+    public static final class ConfirmationProjection {
+        public final String basis;
+        public final Long confirmedBy;
+        public final LocalDateTime confirmedAt;
+
+        private ConfirmationProjection(FieldChange change) {
+            this.basis = change.basis;
+            this.confirmedBy = change.confirmedBy;
+            this.confirmedAt = change.confirmedAt;
         }
     }
 

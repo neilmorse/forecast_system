@@ -42,7 +42,7 @@ public class ImportWriteController {
         this.dto = dto;
     }
 
-    // Implements: [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-25]
+    // Implements: [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-19] [AC-25]
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<BatchView> upload(@AuthenticationPrincipal Jwt jwt, @PathVariable long scopeId,
                                             @RequestPart("file") MultipartFile file) throws IOException {
@@ -63,7 +63,7 @@ public class ImportWriteController {
         return ResponseEntity.status(status).body(dto.toBatch(requireVisible(visible).summary));
     }
 
-    // Implements: [REQ-01] [REQ-02] [AC-02] [AC-18] [AC-25]
+    // Implements: [REQ-01] [REQ-02] [AC-19] [AC-22] [AC-25] [AC-26]. A persisted rejection is reported after the transaction.
     @PostMapping(path = "/{batchId}/submit", consumes = MediaType.APPLICATION_JSON_VALUE)
     public BatchView submit(@AuthenticationPrincipal Jwt jwt, @PathVariable long scopeId,
                             @PathVariable long batchId, @RequestBody JsonNode request) {
@@ -79,7 +79,11 @@ public class ImportWriteController {
             }
             throw failure;
         }
-        return dto.toBatch(visibleSubmittedBatch(scopeId, result.batch.id).summary);
+        BatchProjection projected = visibleSubmittedBatch(scopeId, result.batch.id);
+        if ("REJECTED".equals(result.batch.status)) {
+            throw new ImportRejected(Optional.of(projected));
+        }
+        return dto.toBatch(projected.summary);
     }
 
     private BatchProjection visibleSubmittedBatch(long scopeId, long batchId) {
@@ -91,9 +95,14 @@ public class ImportWriteController {
     }
 
     private static long readRevision(JsonNode request) {
-        JsonNode value = request.path("revision");
-        if (!request.isObject() || request.size() != 1 || !value.isTextual()
-                || !value.textValue().matches("[0-9]+")) {
+        if (!request.isObject() || request.size() != 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        return readRevisionValue(request.path("revision"));
+    }
+
+    static long readRevisionValue(JsonNode value) {
+        if (!value.isTextual() || !value.textValue().matches("[0-9]+")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         try {

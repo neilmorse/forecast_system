@@ -2,6 +2,8 @@ package com.yt.data.controller;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.yt.data.service.ImportBatchVisibility.BatchSummary;
+import com.yt.data.service.ImportBatchVisibility.ConfirmationProjection;
+import com.yt.data.service.ImportBatchVisibility.FieldChangeProjection;
 import com.yt.data.service.ImportBatchVisibility.Issue;
 import com.yt.data.service.ImportBatchVisibility.RowProjection;
 import org.mapstruct.Mapper;
@@ -27,8 +29,11 @@ public interface ImportDtoMapper {
 
     CountsView toCounts(BatchSummary summary);
 
-    @Mapping(target = "changes", expression = "java(java.util.Collections.emptyList())")
     RowView toRow(RowProjection projection);
+
+    FieldChangeView toChange(FieldChangeProjection change);
+
+    ConfirmationView toConfirmation(ConfirmationProjection confirmation);
 
     IssueView toIssue(Issue issue);
 
@@ -96,12 +101,12 @@ public interface ImportDtoMapper {
         public final String publicationId;
         public final Map<String, String> fields;
         public final List<Map<String, String>> sources;
-        public final List<Object> changes;
+        public final List<FieldChangeView> changes;
         public final List<IssueView> warnings;
         public final List<IssueView> issues;
 
         public RowView(int rowNumber, String action, String publicationId, Map<String, String> fields,
-                       List<Map<String, String>> sources, List<Object> changes, List<IssueView> warnings,
+                       List<Map<String, String>> sources, List<FieldChangeView> changes, List<IssueView> warnings,
                        List<IssueView> issues) {
             this.rowNumber = rowNumber;
             this.action = action;
@@ -111,6 +116,32 @@ public interface ImportDtoMapper {
             this.changes = changes;
             this.warnings = warnings;
             this.issues = issues;
+        }
+    }
+
+    final class FieldChangeView {
+        public final String field;
+        public final String previousValue;
+        public final String proposedValue;
+        public final ConfirmationView confirmation;
+
+        public FieldChangeView(String field, String previousValue, String proposedValue, ConfirmationView confirmation) {
+            this.field = field;
+            this.previousValue = previousValue;
+            this.proposedValue = proposedValue;
+            this.confirmation = confirmation;
+        }
+    }
+
+    final class ConfirmationView {
+        public final String basis;
+        public final String confirmedBy;
+        public final String confirmedAt;
+
+        public ConfirmationView(String basis, String confirmedBy, String confirmedAt) {
+            this.basis = basis;
+            this.confirmedBy = confirmedBy;
+            this.confirmedAt = confirmedAt;
         }
     }
 

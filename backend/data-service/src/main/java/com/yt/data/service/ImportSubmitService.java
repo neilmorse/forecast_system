@@ -1,68 +1,86 @@
 package com.yt.data.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yt.data.mapper.ImportBatchMapper;
 import com.yt.data.mapper.ImportBatchMapper.Batch;
+import com.yt.data.mapper.ImportBatchMapper.FieldChange;
 import com.yt.data.mapper.ImportBatchMapper.Row;
+import com.yt.data.mapper.PublicationIdentityMapper;
 import com.yt.data.mapper.PublicationMapper;
+import com.yt.data.mapper.PublicationMapper.Evidence;
 import com.yt.data.mapper.PublicationMapper.Publication;
 import com.yt.data.mapper.SourcePolicyMapper;
+import com.yt.data.mapper.SourcePolicyMapper.DisplayPolicy;
 import com.yt.data.security.AuthorizationClient;
+import com.yt.data.service.ImportBatchVisibility.Issue;
+import com.yt.data.service.ReviewPreview.PreparedRow;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
+import static com.yt.data.mapper.PublicationIdentityMapper.ORIGINAL_URL;
+import static com.yt.data.mapper.PublicationIdentityMapper.SOURCE_NUMBER;
 import static com.yt.data.security.AuthorizationClient.Action.SUBMIT;
 import static com.yt.data.service.ImportPreviewService.importTransaction;
 import static com.yt.data.service.ImportPreviewService.lockScope;
 import static com.yt.data.service.ImportPreviewService.nowUtc;
 import static com.yt.data.service.ImportPreviewService.requireOne;
-import static com.yt.data.service.ImportPreviewService.sha256;
+import static com.yt.data.service.PublicationMatcher.digest;
+import static com.yt.data.service.PublicationMatcher.normalizeIdentifier;
 
 @Service
 public class ImportSubmitService {
-    private static final TypeReference<Map<String, String>> FIELDS = new TypeReference<Map<String, String>>() { };
     private final AuthorizationClient authorization;
     private final SourcePolicyMapper scopes;
     private final SourcePolicy sourcePolicy;
     private final ImportBatchMapper batches;
     private final PublicationMapper publications;
+    private final PublicationIdentityMapper identities;
     private final TransactionTemplate transaction;
-    private final ObjectMapper json;
     private final ImportBatchVisibility visibility;
+    private final SuccessfulImports successful;
+    private final ReviewPreview review;
+    private final ObjectMapper json;
 
     public ImportSubmitService(AuthorizationClient authorization, SourcePolicyMapper scopes, SourcePolicy sourcePolicy,
                                ImportBatchMapper batches, PublicationMapper publications,
-                               PlatformTransactionManager transactions, ObjectMapper json, ImportBatchVisibility visibility) {
+                               PublicationIdentityMapper identities, PlatformTransactionManager transactions, ImportBatchVisibility visibility,
+                               SuccessfulImports successful, ReviewPreview review, ObjectMapper json) {
         this.authorization = authorization;
         this.scopes = scopes;
         this.sourcePolicy = sourcePolicy;
         this.batches = batches;
         this.publications = publications;
+        this.identities = identities;
         this.transaction = importTransaction(transactions);
-        this.json = json;
         this.visibility = visibility;
+        this.successful = successful;
+        this.review = review;
+        this.json = json;
     }
 
-    // Implements: [REQ-01] [REQ-02] [INV-01] [INV-07] [AC-02] [AC-18] [AC-25]
+    // Implements: [REQ-01] [REQ-02] [INV-01] [INV-07] [AC-19] [AC-20] [AC-21] [AC-22] [AC-25] [AC-26].
     public ImportBatchResult submit(Jwt jwt, long scopeId, long batchId, long revision) {
         return transaction.execute(status -> {
             lockScope(scopes, scopeId);
@@ -70,75 +88,182 @@ public class ImportSubmitService {
             authorization.check(jwt, Long.toString(scopeId), SUBMIT);
             Batch batch = locked.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "导入批次不可用"));
             List<Row> rows = batches.findRows(scopeId, batch.id);
-            visibility.project(batch, rows, visibility.policies(scopeId))
+            Map<Long, DisplayPolicy> policies = visibility.policies(scopeId);
+            visibility.project(batch, rows, policies)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "导入批次不可用"));
-            List<Map<String, String>> fields = checkSourceUse(rows);
-
-            if ("COMMITTED".equals(batch.status)) {
-                return new ImportBatchResult(batch, rows.size(), 0);
-            }
-            Optional<Batch> committed = batches.findCommittedByDigest(scopeId, batch.fileDigest);
+            List<Map<String, String>> fields = new ArrayList<>();
+            rows.forEach(row -> fields.add(sourcePolicy.checkRetainedRow(row)));
+            Optional<ImportBatchResult> committed = successful.find(scopeId, batch.fileDigest);
             if (committed.isPresent()) {
-                Batch original = committed.get();
-                List<Row> originalRows = batches.findRows(scopeId, original.id);
-                checkSourceUse(originalRows);
-                return new ImportBatchResult(original, originalRows.size(), 0);
+                return committed.get();
             }
             if (batch.revision != revision) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "BATCH_REVISION_CONFLICT");
             }
-            if (!"READY".equals(batch.status) || !"[]".equals(batch.issues) || rows.isEmpty()
-                    || rows.stream().anyMatch(row -> !"INSERT".equals(row.action) || !"[]".equals(row.issues)
-                    || row.sourceId == null || row.obtainedAt == null || row.publicationId != null)) {
+            if ((!"READY".equals(batch.status) && !"REVIEW_REQUIRED".equals(batch.status)) || !"[]".equals(batch.issues)
+                    || rows.isEmpty() || rows.stream().anyMatch(row -> row.action == null || row.sourceId == null
+                    || row.obtainedAt == null || visibility.rowIssues(row).stream().anyMatch(issue -> !"WARNING".equals(issue.severity)))) {
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "导入批次不可提交");
             }
-
-            LocalDateTime completedAt = nowUtc();
-            for (int index = 0; index < rows.size(); index++) {
-                Row row = rows.get(index);
-                Publication publication = newPublication(scopeId, fields.get(index), completedAt);
-                requireOne(publications.insertPublication(publication), "写入招聘发布");
-                requireOne(publications.insertEvidence(scopeId, publication.id, batch.id, row.rowNumber), "写入来源证据");
-                requireOne(batches.linkPublishedRow(scopeId, batch.id, row.rowNumber, publication.id), "关联导入行");
+            List<FieldChange> changes = batches.findChanges(scopeId, batchId);
+            if (changes.stream().anyMatch(change -> !sourcePolicy.canConfirm(change, policies))) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "来源用途不允许核验");
             }
+            List<FieldChange> unconfirmed = changes.stream().filter(change -> change.confirmedBy == null).collect(Collectors.toList());
+            if (!unconfirmed.isEmpty()) {
+                return rejectUnconfirmed(batch, rows, unconfirmed);
+            }
+            if (!"READY".equals(batch.status)) {
+                throw new IllegalStateException("核验齐全的导入批次未就绪");
+            }
+
+            List<PreparedRow> decisions = recheckDecisions(scopeId, rows, fields);
+            LocalDateTime completedAt = nowUtc();
+            int inserts = publish(batch, decisions, changes, completedAt);
             requireOne(batches.commitBatch(scopeId, batch.id, revision, completedAt), "更新批次生效结果");
+            successful.record(batch);
             batch.status = "COMMITTED";
             batch.completedAt = completedAt;
-            return new ImportBatchResult(batch, rows.size(), 0);
+            return new ImportBatchResult(batch, inserts, 0);
         });
     }
 
-    private List<Map<String, String>> checkSourceUse(List<Row> rows) {
-        List<Map<String, String>> fieldsByRow = new ArrayList<>();
+    private ImportBatchResult rejectUnconfirmed(Batch batch, List<Row> rows, List<FieldChange> unconfirmed) {
+        Map<Integer, List<FieldChange>> byRow = unconfirmed.stream().collect(Collectors.groupingBy(change -> change.rowNumber));
         for (Row row : rows) {
-            Map<String, String> data;
+            List<FieldChange> missing = byRow.get(row.rowNumber);
+            if (missing == null) {
+                continue;
+            }
+            List<Issue> issues = visibility.rowIssues(row);
+            for (FieldChange change : missing) {
+                Issue issue = new Issue();
+                issue.severity = "ERROR";
+                issue.code = "UNCONFIRMED_UPDATE";
+                issue.rowNumber = row.rowNumber;
+                issue.field = change.field;
+                issue.message = "更新字段尚未核验";
+                issues.add(issue);
+            }
             try {
-                data = json.readValue(row.fields, FIELDS);
+                row.issues = json.writeValueAsString(issues);
             } catch (JsonProcessingException failure) {
-                throw new IllegalStateException("导入行的受控字段无效，行号 " + row.rowNumber, failure);
+                throw new IllegalStateException("无法保存未核验的行问题", failure);
             }
-            if (row.sourceId != null) {
-                Set<String> retained = new LinkedHashSet<>(data.keySet());
-                retained.add("sourceChannel");
-                addRetainedField(retained, "obtainedAt", row.obtainedAt);
-                addRetainedField(retained, "sourcePublicationNumber", row.sourcePublicationNumber);
-                addRetainedField(retained, "originalUrl", row.originalUrl);
-                addRetainedField(retained, "provenance", row.provenance);
-                try {
-                    sourcePolicy.checkRetainedSource(row.scopeId, row.sourceId, retained);
-                } catch (AccessDeniedException denied) {
-                    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "来源用途不允许访问", denied);
-                }
-            }
-            fieldsByRow.add(data);
+            requireOne(batches.saveRowIssues(row), "保存未核验的行问题");
         }
-        return fieldsByRow;
+        batch.completedAt = nowUtc();
+        requireOne(batches.rejectBatch(batch.scopeId, batch.id, batch.revision, batch.completedAt), "退回未核验批次");
+        batch.status = "REJECTED";
+        return new ImportBatchResult(batch, 0, byRow.size());
     }
 
-    private static void addRetainedField(Set<String> retained, String field, Object value) {
-        if (value != null) {
-            retained.add(field);
+    // Implements: [AC-21] [INV-07]. A confirmed value cannot overwrite a changed publication or identity.
+    private List<PreparedRow> recheckDecisions(long scopeId, List<Row> rows, List<Map<String, String>> fields) {
+        List<PreparedRow> decisions = new ArrayList<>();
+        for (int index = 0; index < rows.size(); index++) {
+            Row stored = rows.get(index);
+            Row input = new Row();
+            input.scopeId = scopeId;
+            input.rowNumber = stored.rowNumber;
+            input.sourceId = stored.sourceId;
+            input.sourcePublicationNumber = stored.sourcePublicationNumber;
+            input.originalUrl = stored.originalUrl;
+            decisions.add(new PreparedRow(input, fields.get(index), new ArrayList<>()));
         }
+        review.decide(scopeId, decisions);
+        for (int index = 0; index < rows.size(); index++) {
+            Row stored = rows.get(index);
+            PreparedRow decision = decisions.get(index);
+            if (!Objects.equals(stored.action, decision.row.action) || !Objects.equals(stored.publicationId, decision.row.publicationId)
+                    || (stored.publicationId != null && !sameVersion(stored, decision))) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "PREVIEW_STALE");
+            }
+        }
+        return decisions;
+    }
+
+    private boolean sameVersion(Row stored, PreparedRow decision) {
+        try {
+            JsonNode version = json.readTree(stored.matchSnapshot).path("recordVersion");
+            return version.isIntegralNumber() && Long.valueOf(version.longValue()).equals(decision.snapshot.get("recordVersion"));
+        } catch (JsonProcessingException failure) {
+            throw new IllegalStateException("无法读取导入行匹配快照", failure);
+        }
+    }
+
+    private int publish(Batch batch, List<PreparedRow> decisions, List<FieldChange> changes, LocalDateTime completedAt) {
+        Map<Integer, Map<String, String>> approved = new HashMap<>();
+        changes.forEach(change -> approved.computeIfAbsent(change.rowNumber, ignored -> new LinkedHashMap<>())
+                .put(change.field, change.proposedValue));
+        Map<Integer, Long> inserted = new HashMap<>();
+        Map<Integer, Set<String>> fieldSources = new HashMap<>();
+        Set<Long> versions = new LinkedHashSet<>();
+        for (PreparedRow decision : decisions) {
+            Row row = decision.row;
+            Long publicationId = row.publicationId;
+            if ("INSERT".equals(row.action)) {
+                Publication publication = newPublication(batch.scopeId, decision.fields, completedAt);
+                requireOne(publications.insertPublication(publication), "写入招聘发布");
+                publicationId = publication.id;
+                inserted.put(row.rowNumber, publicationId);
+                fieldSources.put(row.rowNumber, decision.fields.keySet());
+            } else if ("UPDATE".equals(row.action)) {
+                Map<String, String> fields = approved.get(row.rowNumber);
+                if (fields == null || fields.isEmpty()) {
+                    throw new IllegalStateException("更新行缺少已核验值");
+                }
+                byte[] names = fields.containsKey("companyName") || fields.containsKey("jobTitle")
+                        ? digest(decision.fields.get("companyName"), decision.fields.get("jobTitle")) : null;
+                requireOne(publications.updateFields(batch.scopeId, publicationId, fields, names), "更新已核验字段");
+                versions.add(publicationId);
+                fieldSources.put(row.rowNumber, fields.keySet());
+            } else if (publicationId == null) {
+                publicationId = Objects.requireNonNull(inserted.get(decision.representativeRow), "缺少同批重复的代表行");
+            }
+            requireOne(publications.insertEvidence(batch.scopeId, publicationId, batch.id, row.rowNumber), "写入来源证据");
+            if (row.publicationId == null) {
+                requireOne(batches.linkPublishedRow(batch.scopeId, batch.id, row.rowNumber, publicationId), "关联导入行");
+            }
+        }
+
+        Set<List<String>> registered = new HashSet<>();
+        Set<Long> newPublications = new HashSet<>(inserted.values());
+        for (Evidence evidence : publications.findEvidenceByBatch(batch.scopeId, batch.id)) {
+            for (String field : fieldSources.getOrDefault(evidence.rowNumber, Collections.emptySet())) {
+                if (publications.saveFieldSource(batch.scopeId, evidence.publicationId, field, evidence.id) <= 0) {
+                    throw new IllegalStateException("字段出处未写入");
+                }
+            }
+            boolean numberAdded = register(evidence, SOURCE_NUMBER, normalizeIdentifier(evidence.sourcePublicationNumber), registered);
+            boolean urlAdded = register(evidence, ORIGINAL_URL, normalizeIdentifier(evidence.originalUrl), registered);
+            if ((numberAdded || urlAdded) && !newPublications.contains(evidence.publicationId)) {
+                versions.add(evidence.publicationId);
+            }
+        }
+        versions.forEach(id -> requireOne(publications.incrementVersion(batch.scopeId, id), "递增招聘发布版本"));
+        return inserted.size();
+    }
+
+    private boolean register(Evidence evidence, String kind, String value, Set<List<String>> registered) {
+        String source = SOURCE_NUMBER.equals(kind) ? Long.toString(evidence.sourceId) : "";
+        if (value.isEmpty() || !registered.add(Arrays.asList(kind, source, value))) {
+            return false;
+        }
+        byte[] key = SOURCE_NUMBER.equals(kind) ? digest(source, value) : digest(value);
+        Optional<Evidence> existing = identities.findIdentifier(evidence.scopeId, kind, key);
+        if (existing.isPresent()) {
+            Evidence bound = existing.get();
+            boolean exact = SOURCE_NUMBER.equals(kind) ? bound.sourceId == evidence.sourceId
+                    && value.equals(normalizeIdentifier(bound.sourcePublicationNumber))
+                    : value.equals(normalizeIdentifier(bound.originalUrl));
+            if (!exact || bound.publicationId != evidence.publicationId) {
+                throw new IllegalStateException("正式发布标识归属与提交决策不一致");
+            }
+            return false;
+        }
+        requireOne(identities.insertIdentifier(evidence.scopeId, kind, key, evidence.publicationId, evidence.id), "保存正式发布标识");
+        return true;
     }
 
     private static Publication newPublication(long scopeId, Map<String, String> fields, LocalDateTime effectiveAt) {
@@ -158,16 +283,8 @@ public class ImportSubmitService {
         publication.toolRequirements = fields.get("toolRequirements");
         publication.engineeringCapabilities = fields.get("engineeringCapabilities");
         publication.effectiveAt = effectiveAt;
-        MessageDigest names = sha256();
-        addDigestPart(names, publication.companyName);
-        addDigestPart(names, publication.jobTitle);
-        publication.nameDigest = names.digest();
+        publication.nameDigest = PublicationMatcher.digest(publication.companyName, publication.jobTitle);
         return publication;
     }
 
-    private static void addDigestPart(MessageDigest digest, String part) {
-        byte[] encoded = part.trim().getBytes(StandardCharsets.UTF_8);
-        digest.update(ByteBuffer.allocate(Integer.BYTES).putInt(encoded.length).array());
-        digest.update(encoded);
-    }
 }

@@ -5,6 +5,8 @@ import com.yt.data.mapper.ImportBatchMapper;
 import com.yt.data.mapper.ImportBatchMapper.Batch;
 import com.yt.data.mapper.ImportDatabaseTestConfiguration;
 import com.yt.data.mapper.PublicationMapper;
+import com.yt.data.mapper.PublicationIdentityMapper;
+import com.yt.data.mapper.SuccessfulImportMapper;
 import com.yt.data.mapper.PublicationMapper.Evidence;
 import com.yt.data.mapper.PublicationMapper.Publication;
 import com.yt.data.mapper.SourcePolicyMapper;
@@ -55,6 +57,8 @@ class ImportSubmitServiceTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private ImportBatchMapper batches;
     @Autowired private PublicationMapper publications;
+    @Autowired private PublicationIdentityMapper identities;
+    @Autowired private SuccessfulImportMapper successfulFiles;
     @Autowired private SourcePolicyMapper scopes;
     @Autowired private PlatformTransactionManager transactions;
 
@@ -76,15 +80,24 @@ class ImportSubmitServiceTest {
         authorization = mock(AuthorizationClient.class);
         ObjectMapper json = new ObjectMapper();
         SourcePolicy sourcePolicy = new SourcePolicy(scopes, json);
-        previews = new ImportPreviewService(authorization, scopes, sourcePolicy, batches, transactions, json,
+        PublicationQueryService publicationQueries = new PublicationQueryService(authorization, publications, scopes, sourcePolicy);
+        ImportBatchVisibility visibility = new ImportBatchVisibility(batches, scopes, sourcePolicy, json, publicationQueries);
+        SuccessfulImports successful = new SuccessfulImports(successfulFiles, batches, visibility, sourcePolicy);
+        ReviewPreview review = new ReviewPreview(identities, publications, publicationQueries, sourcePolicy);
+        previews = new ImportPreviewService(authorization, scopes, sourcePolicy, batches,
+                review, successful, transactions, json,
                 new CsvImportParser(), new ExcelImportParser(), new ImportRowValidator(), "1MB");
         submissions = new ImportSubmitService(authorization, scopes, sourcePolicy, batches, publications,
-                transactions, json, new ImportBatchVisibility(batches, scopes, sourcePolicy, json));
+                identities, transactions, visibility, successful, review, json);
     }
 
     @AfterEach
     void removesOnlyThisTestsScope() {
         if (scopeId != 0) {
+            jdbc.update("DELETE FROM successful_import WHERE scope_id=?", scopeId);
+            jdbc.update("DELETE FROM import_field_change WHERE scope_id=?", scopeId);
+            jdbc.update("DELETE FROM publication_field_source WHERE scope_id=?", scopeId);
+            jdbc.update("DELETE FROM publication_identifier WHERE scope_id=?", scopeId);
             jdbc.update("DELETE FROM publication_source WHERE scope_id=?", scopeId);
             jdbc.update("DELETE FROM import_row WHERE scope_id=?", scopeId);
             jdbc.update("DELETE FROM import_batch WHERE scope_id=?", scopeId);
@@ -199,6 +212,8 @@ class ImportSubmitServiceTest {
                 .satisfies(value -> assertThat(value.publicationId).isEqualTo(existing.id));
         assertThat(batches.findBatch(scopeId, batch.id).get().status).isEqualTo("READY");
         assertThat(batches.findRows(scopeId, batch.id)).allSatisfy(row -> assertThat(row.publicationId).isNull());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM successful_import WHERE scope_id=?", Integer.class, scopeId))
+                .isZero();
     }
 
     private Batch preview(String filename) throws IOException {

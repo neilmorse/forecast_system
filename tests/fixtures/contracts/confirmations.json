@@ -1,0 +1,24 @@
+{
+  "partialRequest": {
+    "revision": "1",
+    "confirmations": [{"rowNumber": 2, "field": "headcount", "basis": "核对人数勘误"}]
+  },
+  "completeRequest": {
+    "revision": "2",
+    "confirmations": [
+      {"rowNumber": 2, "field": "headcount", "basis": "核对人数勘误"},
+      {"rowNumber": 2, "field": "education", "basis": "核对学历要求"}
+    ]
+  },
+  "withdrawRequest": {"revision": "3", "confirmations": []},
+  "headcountChange": {
+    "field": "headcount",
+    "previousValue": "3",
+    "proposedValue": "5",
+    "confirmation": {
+      "basis": "核对人数勘误",
+      "confirmedBy": "10101",
+      "confirmedAt": "2026-11-26T02:00:00Z"
+    }
+  }
+}

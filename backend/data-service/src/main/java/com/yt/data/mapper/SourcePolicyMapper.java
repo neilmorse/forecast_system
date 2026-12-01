@@ -36,7 +36,8 @@ public interface SourcePolicyMapper {
     @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
     Optional<SourceUse> findSourceUseById(@Param("scopeId") long scopeId, @Param("sourceId") long sourceId);
 
-    @Select("SELECT policy.source_id AS sourceId, source.name AS sourceChannel, policy.display_fields AS displayFields "
+    @Select("SELECT policy.source_id AS sourceId, source.name AS sourceChannel, policy.display_fields AS displayFields, "
+            + "policy.retain_fields AS retainFields "
             + "FROM scope_source_policy policy JOIN source_channel source ON source.id = policy.source_id "
             + "WHERE policy.scope_id = #{scopeId}")
     List<DisplayPolicy> findDisplayPolicies(@Param("scopeId") long scopeId);
@@ -50,6 +51,7 @@ public interface SourcePolicyMapper {
         public long sourceId;
         public String sourceChannel;
         public String displayFields;
+        public String retainFields;
     }
 
     final class SourceUse {

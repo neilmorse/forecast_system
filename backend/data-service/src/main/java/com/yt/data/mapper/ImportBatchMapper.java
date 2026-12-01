@@ -34,18 +34,22 @@ public interface ImportBatchMapper {
     @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
     Optional<Batch> lockBatch(@Param("scopeId") long scopeId, @Param("batchId") long batchId);
 
-    @Select("SELECT " + BATCH_COLUMNS + " FROM import_batch WHERE scope_id = #{scopeId} AND file_digest = #{digest} "
-            + "AND status = 'COMMITTED'")
-    Optional<Batch> findCommittedByDigest(@Param("scopeId") long scopeId, @Param("digest") byte[] digest);
-
     @Update("UPDATE import_row SET publication_id = #{publicationId} WHERE scope_id = #{scopeId} "
-            + "AND batch_id = #{batchId} AND `row_number` = #{rowNumber} AND action = 'INSERT' AND publication_id IS NULL")
+            + "AND batch_id = #{batchId} AND `row_number` = #{rowNumber} AND action IN ('INSERT','SKIP') AND publication_id IS NULL")
     int linkPublishedRow(@Param("scopeId") long scopeId, @Param("batchId") long batchId,
                          @Param("rowNumber") int rowNumber, @Param("publicationId") long publicationId);
 
     @Update("UPDATE import_batch SET status = 'COMMITTED', completed_at = #{completedAt} "
             + "WHERE scope_id = #{scopeId} AND id = #{batchId} AND status = 'READY' AND revision = #{revision}")
     int commitBatch(@Param("scopeId") long scopeId, @Param("batchId") long batchId,
+                    @Param("revision") long revision, @Param("completedAt") LocalDateTime completedAt);
+
+    @Update("UPDATE import_row SET issues=#{issues} WHERE scope_id=#{scopeId} AND batch_id=#{batchId} AND `row_number`=#{rowNumber}")
+    int saveRowIssues(Row row);
+
+    @Update("UPDATE import_batch SET status='REJECTED', completed_at=#{completedAt} WHERE scope_id=#{scopeId} "
+            + "AND id=#{batchId} AND revision=#{revision} AND status IN ('READY','REVIEW_REQUIRED')")
+    int rejectBatch(@Param("scopeId") long scopeId, @Param("batchId") long batchId,
                     @Param("revision") long revision, @Param("completedAt") LocalDateTime completedAt);
 
     @Insert("INSERT INTO import_row (scope_id, batch_id, `row_number`, source_id, obtained_at, source_publication_number, "
@@ -60,6 +64,36 @@ public interface ImportBatchMapper {
             + "source_missing AS sourceMissing "
             + "FROM import_row WHERE scope_id = #{scopeId} AND batch_id = #{batchId} ORDER BY `row_number`")
     List<Row> findRows(@Param("scopeId") long scopeId, @Param("batchId") long batchId);
+
+    // Implements: [AC-21] [AC-22]. The preview and its pending changes are saved in the same transaction.
+    @Insert("INSERT INTO import_field_change (scope_id, batch_id, `row_number`, field_code, previous_value, "
+            + "proposed_value, previous_evidence_id) VALUES (#{scopeId}, #{batchId}, #{rowNumber}, #{field}, "
+            + "#{previousValue}, #{proposedValue}, #{previousEvidenceId})")
+    int insertChange(FieldChange change);
+
+    @Select("SELECT c.scope_id AS scopeId, c.batch_id AS batchId, c.`row_number` AS rowNumber, c.field_code AS field, "
+            + "c.previous_value AS previousValue, c.proposed_value AS proposedValue, c.previous_evidence_id AS previousEvidenceId, "
+            + "r.source_id AS sourceId, e.source_id AS previousSourceId, c.basis, c.confirmed_by AS confirmedBy, "
+            + "c.confirmed_at AS confirmedAt FROM import_field_change c JOIN import_row r ON r.scope_id=c.scope_id "
+            + "AND r.batch_id=c.batch_id AND r.`row_number`=c.`row_number` LEFT JOIN publication_source e "
+            + "ON e.scope_id=c.scope_id AND e.id=c.previous_evidence_id "
+            + "WHERE c.scope_id=#{scopeId} AND c.batch_id=#{batchId} ORDER BY c.`row_number`, c.field_code")
+    List<FieldChange> findChanges(@Param("scopeId") long scopeId, @Param("batchId") long batchId);
+
+    final class FieldChange {
+        public long scopeId;
+        public long batchId;
+        public int rowNumber;
+        public String field;
+        public String previousValue;
+        public String proposedValue;
+        public Long previousEvidenceId;
+        public Long sourceId;
+        public Long previousSourceId;
+        public String basis;
+        public Long confirmedBy;
+        public LocalDateTime confirmedAt;
+    }
 
     final class Batch {
         public long id;

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yt.data.mapper.ImportBatchMapper;
 import com.yt.data.mapper.ImportBatchMapper.Batch;
+import com.yt.data.mapper.ImportBatchMapper.FieldChange;
 import com.yt.data.mapper.ImportBatchMapper.Row;
 import com.yt.data.mapper.SourcePolicyMapper;
 import com.yt.data.mapper.SourcePolicyMapper.SourceUse;
@@ -12,6 +13,7 @@ import com.yt.data.parse.ExcelImportParser;
 import com.yt.data.parse.ImportRow;
 import com.yt.data.parse.ImportTemplateException;
 import com.yt.data.security.AuthorizationClient;
+import com.yt.data.service.ReviewPreview.PreparedRow;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
@@ -39,6 +41,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 
 import static com.yt.data.security.AuthorizationClient.Action.PREVIEW;
 import static com.yt.data.security.AuthorizationClient.Action.UPLOAD;
@@ -49,6 +52,8 @@ public class ImportPreviewService {
     private final SourcePolicyMapper scopes;
     private final SourcePolicy sourcePolicy;
     private final ImportBatchMapper batches;
+    private final ReviewPreview review;
+    private final SuccessfulImports successful;
     private final TransactionTemplate transaction;
     private final ObjectMapper json;
     private final CsvImportParser csv;
@@ -57,13 +62,16 @@ public class ImportPreviewService {
     private final long maxFileBytes;
 
     public ImportPreviewService(AuthorizationClient authorization, SourcePolicyMapper scopes, SourcePolicy sourcePolicy,
-                                ImportBatchMapper batches, PlatformTransactionManager transactions, ObjectMapper json,
+                                ImportBatchMapper batches, ReviewPreview review, SuccessfulImports successful,
+                                PlatformTransactionManager transactions, ObjectMapper json,
                                 CsvImportParser csv, ExcelImportParser excel, ImportRowValidator validator,
                                 @Value("${spring.servlet.multipart.max-file-size:1MB}") String maxFileSize) {
         this.authorization = authorization;
         this.scopes = scopes;
         this.sourcePolicy = sourcePolicy;
         this.batches = batches;
+        this.review = review;
+        this.successful = successful;
         this.transaction = importTransaction(transactions);
         this.json = json;
         this.csv = csv;
@@ -100,40 +108,54 @@ public class ImportPreviewService {
         return savePreview(jwt, scopeId, userId, digest, rows, fileIssues);
     }
 
+    // Implements: [AC-19] [AC-20] [AC-21] [AC-22] [AC-23] [AC-26] [INV-07].
     private ImportBatchResult savePreview(Jwt jwt, long scopeId, long userId, byte[] digest, List<ImportRow> input,
                                           List<Map<String, Object>> batchIssues) {
         return transaction.execute(status -> {
             lockScope(scopes, scopeId);
             authorization.check(jwt, Long.toString(scopeId), PREVIEW);
-            List<Row> rows = new ArrayList<>();
-            int errorRows = 0;
-            for (ImportRow importRow : input) {
-                Row row = prepareRow(scopeId, importRow);
-                rows.add(row);
-                if (row.action == null) {
-                    errorRows++;
-                }
+            Optional<ImportBatchResult> original = successful.find(scopeId, digest);
+            if (original.isPresent()) {
+                return original.get();
             }
+            List<PreparedRow> rows = new ArrayList<>();
+            for (ImportRow importRow : input) {
+                rows.add(prepareRow(scopeId, importRow));
+            }
+            review.decide(scopeId, rows);
+            int errorRows = (int) rows.stream().filter(prepared -> prepared.row.action == null).count();
             boolean rejected = errorRows > 0 || !batchIssues.isEmpty();
+            boolean pending = rows.stream().anyMatch(prepared -> !prepared.changes.isEmpty());
             Batch batch = new Batch();
             batch.scopeId = scopeId;
             batch.uploadedBy = userId;
             batch.fileDigest = digest;
-            batch.status = rejected ? "REJECTED" : "READY";
+            batch.status = rejected ? "REJECTED" : pending ? "REVIEW_REQUIRED" : "READY";
             batch.revision = 1;
             batch.createdAt = nowUtc();
             batch.completedAt = rejected ? batch.createdAt : null;
             batch.issues = write(batchIssues);
             requireOne(batches.insertBatch(batch), "保存导入批次");
-            for (Row row : rows) {
+            for (PreparedRow prepared : rows) {
+                Row row = prepared.row;
                 row.batchId = batch.id;
+                row.fields = write(prepared.fields);
+                row.issues = write(prepared.issues);
+                row.matchSnapshot = prepared.snapshot == null ? null : write(prepared.snapshot);
                 requireOne(batches.insertRow(row), "保存导入行");
+                if (!rejected) {
+                    for (FieldChange change : prepared.changes) {
+                        change.batchId = batch.id;
+                        requireOne(batches.insertChange(change), "保存待核验字段差异");
+                    }
+                }
             }
-            return new ImportBatchResult(batch, rejected ? 0 : rows.size(), errorRows);
+            int inserts = rejected ? 0 : (int) rows.stream().filter(prepared -> "INSERT".equals(prepared.row.action)).count();
+            return new ImportBatchResult(batch, inserts, errorRows);
         });
     }
 
-    private Row prepareRow(long scopeId, ImportRow input) {
+    private PreparedRow prepareRow(long scopeId, ImportRow input) {
         Row row = new Row();
         row.scopeId = scopeId;
         row.rowNumber = input.getRowNumber();
@@ -170,13 +192,7 @@ public class ImportPreviewService {
         row.originalUrl = retained.remove("originalUrl");
         row.provenance = retained.remove("provenance");
         retained.remove("sourceChannel");
-        row.fields = issues.isEmpty() ? write(retained) : "{}";
-        row.issues = write(issues);
-        if (issues.isEmpty()) {
-            row.action = "INSERT";
-            row.matchSnapshot = "{}";
-        }
-        return row;
+        return new PreparedRow(row, issues.isEmpty() ? retained : Collections.emptyMap(), issues);
     }
 
     private byte[] readFile(InputStream input) throws IOException {
@@ -200,7 +216,7 @@ public class ImportPreviewService {
         }
     }
 
-    private static Map<String, Object> issue(String code, String field, String message, Integer rowNumber) {
+    static Map<String, Object> issue(String code, String field, String message, Integer rowNumber) {
         Map<String, Object> issue = new LinkedHashMap<>();
         issue.put("severity", "ERROR");
         issue.put("code", code);

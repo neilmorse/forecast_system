@@ -5,10 +5,12 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @Mapper
@@ -30,6 +32,28 @@ public interface PublicationMapper {
             + "#{skillRequirements}, #{toolRequirements}, #{engineeringCapabilities}, #{effectiveAt}, #{nameDigest})")
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insertPublication(Publication publication);
+
+    // Implements: [AC-21]. Only fields bound to a confirmation enter the UPDATE statement.
+    @Update({"<script>UPDATE recruitment_publication <set>",
+            "<if test='changes.containsKey(&quot;companyName&quot;)'>company_name=#{changes.companyName},</if>",
+            "<if test='changes.containsKey(&quot;jobTitle&quot;)'>job_title=#{changes.jobTitle},</if>",
+            "<if test='changes.containsKey(&quot;publishedOn&quot;)'>published_on=#{changes.publishedOn},</if>",
+            "<if test='changes.containsKey(&quot;headcount&quot;)'>headcount=#{changes.headcount},</if>",
+            "<if test='changes.containsKey(&quot;region&quot;)'>region=#{changes.region},</if>",
+            "<if test='changes.containsKey(&quot;education&quot;)'>education=#{changes.education},</if>",
+            "<if test='changes.containsKey(&quot;experience&quot;)'>experience=#{changes.experience},</if>",
+            "<if test='changes.containsKey(&quot;salary&quot;)'>salary=#{changes.salary},</if>",
+            "<if test='changes.containsKey(&quot;descriptionExcerpt&quot;)'>description_excerpt=#{changes.descriptionExcerpt},</if>",
+            "<if test='changes.containsKey(&quot;skillRequirements&quot;)'>skill_requirements=#{changes.skillRequirements},</if>",
+            "<if test='changes.containsKey(&quot;toolRequirements&quot;)'>tool_requirements=#{changes.toolRequirements},</if>",
+            "<if test='changes.containsKey(&quot;engineeringCapabilities&quot;)'>engineering_capabilities=#{changes.engineeringCapabilities},</if>",
+            "<if test='nameDigest != null'>name_digest=#{nameDigest},</if>",
+            "</set> WHERE scope_id=#{scopeId} AND id=#{publicationId}</script>"})
+    int updateFields(@Param("scopeId") long scopeId, @Param("publicationId") long publicationId,
+                     @Param("changes") Map<String, String> changes, @Param("nameDigest") byte[] nameDigest);
+
+    @Update("UPDATE recruitment_publication SET record_version=record_version+1 WHERE scope_id=#{scopeId} AND id=#{publicationId}")
+    int incrementVersion(@Param("scopeId") long scopeId, @Param("publicationId") long publicationId);
 
     @Select("SELECT " + PUBLICATION_COLUMNS + " FROM recruitment_publication "
             + "WHERE scope_id = #{scopeId} AND id = #{publicationId}")
@@ -60,6 +84,20 @@ public interface PublicationMapper {
     @Select("SELECT " + EVIDENCE_COLUMNS + " FROM publication_source "
             + "WHERE scope_id = #{scopeId} AND batch_id = #{batchId} ORDER BY `row_number`")
     List<Evidence> findEvidenceByBatch(@Param("scopeId") long scopeId, @Param("batchId") long batchId);
+
+    @Select("SELECT field_code AS field, evidence_id AS evidenceId FROM publication_field_source "
+            + "WHERE scope_id=#{scopeId} AND publication_id=#{publicationId}")
+    List<FieldSource> findFieldSources(@Param("scopeId") long scopeId, @Param("publicationId") long publicationId);
+
+    @Insert("INSERT INTO publication_field_source (scope_id, publication_id, field_code, evidence_id) "
+            + "VALUES (#{scopeId}, #{publicationId}, #{field}, #{evidenceId}) ON DUPLICATE KEY UPDATE evidence_id=#{evidenceId}")
+    int saveFieldSource(@Param("scopeId") long scopeId, @Param("publicationId") long publicationId,
+                        @Param("field") String field, @Param("evidenceId") long evidenceId);
+
+    final class FieldSource {
+        public String field;
+        public long evidenceId;
+    }
 
     final class Publication {
         public long id;
