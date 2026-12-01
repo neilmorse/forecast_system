@@ -1,0 +1,137 @@
+{
+  "specIds": ["REQ-02", "AC-19", "AC-20", "AC-21", "AC-22", "AC-26"],
+  "scopeId": 101,
+  "source": { "sourceId": 201, "sourceChannel": "合成招聘公告甲" },
+  "defaults": { "sourceChannel": "合成招聘公告甲", "obtainedAt": "2026-11-26T09:30:00+08:00" },
+  "exampleCase": "missing-and-distinct-identifiers",
+  "rows": {
+    "first": {
+      "companyName": "合成企业甲", "jobTitle": "数据分析助理",
+      "sourcePublicationNumber": "000-REVIEW-A", "originalUrl": "https://recruitment.example.test/Review/A?notice=1",
+      "provenance": "合成招聘公告甲第 1 条", "education": "本科", "headcount": "3"
+    },
+    "firstNewEvidence": {
+      "companyName": "合成企业甲", "jobTitle": "数据分析助理",
+      "sourcePublicationNumber": "000-REVIEW-A", "originalUrl": "https://recruitment.example.test/Review/A?notice=1",
+      "obtainedAt": "2026-11-27T09:30:00+08:00", "provenance": "合成招聘公告甲第 1 条复取",
+      "education": "本科", "headcount": "3"
+    },
+    "differentIdentifiers": {
+      "companyName": "合成企业甲", "jobTitle": "数据分析助理",
+      "sourcePublicationNumber": "000-REVIEW-B", "originalUrl": "https://recruitment.example.test/Review/A?notice=2",
+      "provenance": "合成招聘公告甲第 2 条", "education": "本科", "headcount": "3"
+    },
+    "missingIdentifiers": {
+      "companyName": "合成企业乙", "jobTitle": "数据整理助理", "provenance": "合成招聘公告甲第 3 条",
+      "headcount": "2"
+    },
+    "headcountChange": {
+      "companyName": "合成企业甲", "jobTitle": "数据分析助理",
+      "sourcePublicationNumber": "000-REVIEW-A", "originalUrl": "https://recruitment.example.test/Review/A?notice=1",
+      "obtainedAt": "2026-11-27T09:30:00+08:00", "provenance": "合成招聘公告甲第 1 条人数勘误", "headcount": "5"
+    },
+    "educationMissing": {
+      "companyName": "合成企业丙", "jobTitle": "数据核验助理",
+      "sourcePublicationNumber": "000-REVIEW-C", "originalUrl": "https://recruitment.example.test/Review/C",
+      "provenance": "合成招聘公告甲第 4 条", "headcount": "3"
+    },
+    "educationSupplemented": {
+      "companyName": "合成企业丙", "jobTitle": "数据核验助理",
+      "sourcePublicationNumber": "000-REVIEW-C", "originalUrl": "https://recruitment.example.test/Review/C",
+      "obtainedAt": "2026-11-27T09:30:00+08:00", "provenance": "合成招聘公告甲第 4 条补录", "headcount": "3", "education": "本科"
+    },
+    "conflictingHeadcount": {
+      "companyName": "合成企业甲", "jobTitle": "数据分析助理",
+      "sourcePublicationNumber": "000-REVIEW-A", "originalUrl": "https://recruitment.example.test/Review/A?notice=1",
+      "provenance": "合成招聘公告甲第 1 条", "education": "本科", "headcount": "5"
+    },
+    "conflictingIdentifiers": {
+      "companyName": "合成企业甲", "jobTitle": "数据分析助理",
+      "sourcePublicationNumber": "000-REVIEW-A", "originalUrl": "https://recruitment.example.test/Review/A?notice=2",
+      "provenance": "合成招聘公告甲待核对出处", "education": "本科", "headcount": "3"
+    }
+  },
+  "cases": {
+    "same-successful-file": {
+      "specIds": ["AC-19"],
+      "files": { "original": ["first"] },
+      "uploads": [
+        { "file": "original", "previewStatus": "READY", "rowActions": ["INSERT"], "resultStatus": "COMMITTED" },
+        { "file": "original", "rowActions": ["INSERT"], "resultStatus": "COMMITTED", "originalBatch": true }
+      ],
+      "formalBefore": [], "formalAfter": [{ "row": "first" }]
+    },
+    "same-publication-different-file": {
+      "specIds": ["AC-19"],
+      "files": { "original": ["first"], "new-evidence": ["firstNewEvidence"] },
+      "uploads": [
+        { "file": "original", "previewStatus": "READY", "rowActions": ["INSERT"], "resultStatus": "COMMITTED" },
+        { "file": "new-evidence", "previewStatus": "READY", "rowActions": ["SKIP"], "resultStatus": "COMMITTED" }
+      ],
+      "formalBefore": [], "formalAfter": [{ "row": "first" }]
+    },
+    "missing-and-distinct-identifiers": {
+      "specIds": ["AC-20"],
+      "files": { "publications": ["missingIdentifiers", "first", "differentIdentifiers"] },
+      "uploads": [
+        { "file": "publications", "previewStatus": "READY", "rowActions": ["INSERT", "INSERT", "INSERT"], "resultStatus": "COMMITTED",
+          "warnings": [
+            { "code": "MISSING_PUBLICATION_IDENTIFIERS", "rowNumber": 2 },
+            { "code": "POSSIBLE_DUPLICATE", "rowNumber": 4 }
+          ] }
+      ],
+      "formalBefore": [], "formalAfter": [{ "row": "missingIdentifiers" }, { "row": "first" }, { "row": "differentIdentifiers" }]
+    },
+    "confirmed-headcount": {
+      "specIds": ["AC-21"],
+      "files": { "headcount-change": ["headcountChange"] },
+      "uploads": [
+        { "file": "headcount-change", "previewStatus": "REVIEW_REQUIRED", "rowActions": ["UPDATE"], "resultStatus": "COMMITTED",
+          "changes": [{ "rowNumber": 2, "field": "headcount", "previousValue": "3", "proposedValue": "5", "basis": "核对合成招聘公告甲第 1 条人数勘误" }] }
+      ],
+      "formalBefore": [{ "row": "first" }], "formalAfter": [{ "row": "first", "fields": { "headcount": "5", "education": "本科" } }]
+    },
+    "confirmed-supplement": {
+      "specIds": ["AC-21", "AC-22"],
+      "files": { "education-supplement": ["educationSupplemented"] },
+      "uploads": [
+        { "file": "education-supplement", "previewStatus": "REVIEW_REQUIRED", "rowActions": ["UPDATE"], "resultStatus": "COMMITTED",
+          "changes": [{ "rowNumber": 2, "field": "education", "previousValue": null, "proposedValue": "本科", "basis": "核对合成招聘公告甲第 4 条补录" }] }
+      ],
+      "formalBefore": [{ "row": "educationMissing", "fields": { "education": null } }],
+      "formalAfter": [{ "row": "educationMissing", "fields": { "education": "本科" } }]
+    },
+    "unconfirmed-update": {
+      "specIds": ["AC-22"],
+      "files": { "unconfirmed": ["educationMissing", "headcountChange"] },
+      "uploads": [
+        { "file": "unconfirmed", "previewStatus": "REVIEW_REQUIRED", "rowActions": ["INSERT", "UPDATE"], "resultStatus": "REJECTED",
+          "changes": [{ "rowNumber": 3, "field": "headcount", "previousValue": "3", "proposedValue": "5" }],
+          "issues": [{ "code": "UNCONFIRMED_UPDATE", "rowNumber": 3, "field": "headcount" }] }
+      ],
+      "formalBefore": [{ "row": "first" }], "formalAfter": [{ "row": "first" }]
+    },
+    "same-batch-content-conflict": {
+      "specIds": ["AC-26"],
+      "files": { "conflicting-headcount": ["first", "conflictingHeadcount"] },
+      "uploads": [
+        { "file": "conflicting-headcount", "previewStatus": "REJECTED", "rowActions": [null, null], "resultStatus": "REJECTED",
+          "issues": [
+            { "code": "DUPLICATE_CONTENT_CONFLICT", "rowNumber": 2, "field": "headcount" },
+            { "code": "DUPLICATE_CONTENT_CONFLICT", "rowNumber": 3, "field": "headcount" }
+          ] }
+      ],
+      "formalBefore": [{ "row": "educationMissing" }], "formalAfter": [{ "row": "educationMissing" }]
+    },
+    "different-publications-for-two-identifiers": {
+      "specIds": ["AC-19", "AC-26"],
+      "files": { "conflicting-identifiers": ["conflictingIdentifiers"] },
+      "uploads": [
+        { "file": "conflicting-identifiers", "previewStatus": "REJECTED", "rowActions": [null], "resultStatus": "REJECTED",
+          "issues": [{ "rowNumber": 2, "fields": ["sourcePublicationNumber", "originalUrl"], "message": "核对源文件" }] }
+      ],
+      "formalBefore": [{ "row": "first" }, { "row": "differentIdentifiers" }],
+      "formalAfter": [{ "row": "first" }, { "row": "differentIdentifiers" }]
+    }
+  }
+}
