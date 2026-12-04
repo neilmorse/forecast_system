@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import batch from '../../../tests/fixtures/contracts/batch.json'
 import issue from '../../../tests/fixtures/contracts/issue.json'
+import previewConflict from '../../../tests/fixtures/contracts/preview-stale.json'
 import rows from '../../../tests/fixtures/contracts/rows.json'
 import { mockFetch } from '../../tests/mocks/http'
 import { getImportBatch, listImportBatches, listImportRows, submitImportBatch, uploadImportBatch } from './imports'
@@ -113,12 +114,15 @@ describe('导入批次 Service', () => {
     await expect(request()).rejects.toMatchObject({ status: 422, ...issue.rejectedTemplate })
   })
 
-  it('[AC-18] 提交旧修订号时保留 409 和刷新提示', async () => {
-    fetchMock.mockResolvedValueOnce(Response.json(issue.staleRevision, { status: 409 }))
+  // Verifies: [AC-23] [AC-25].
+  it.each([previewConflict.staleRevision, previewConflict.stalePreview])(
+    '[AC-23][AC-25] 提交冲突保留 409、$code、请求 ID 和可见批次 ID', async (failure) => {
+      fetchMock.mockResolvedValueOnce(Response.json(failure, { status: 409 }))
 
-    await expect(submitImportBatch(scopeId, batchId, batch.submitRequest.revision, accessToken))
-      .rejects.toMatchObject({ status: 409, ...issue.staleRevision })
-  })
+      await expect(submitImportBatch(scopeId, batchId, batch.submitRequest.revision, accessToken))
+        .rejects.toMatchObject({ status: 409, ...failure })
+    },
+  )
 
   it('[AC-02] 合法空分页成功返回，而 503 显式拒绝', async () => {
     const page = { items: [], ...pagination, total: 0 }

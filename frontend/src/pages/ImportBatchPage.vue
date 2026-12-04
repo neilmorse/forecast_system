@@ -33,7 +33,8 @@ const pageCount = computed(() => rowPage.value === undefined
   : Math.max(1, Math.ceil(rowPage.value.total / rowPage.value.size)))
 const submitting = computed(() => imports.requests.submit.status === 'loading')
 const canSubmit = computed(() => batch.value?.status === 'READY'
-  && imports.requests.rows.status === 'succeeded' && !submitting.value)
+  && imports.requests.rows.status === 'succeeded' && !submitting.value
+  && imports.submitConflictCode !== 'PREVIEW_STALE')
 const terminal = computed(() => batch.value?.status === 'COMMITTED' || batch.value?.status === 'REJECTED')
 
 // Implements: [AC-18] [AC-25]. Show the upload receipt only on its authorized batch route.
@@ -47,11 +48,7 @@ const loadFailure = computed(() => {
   if (imports.requests.detail.status === 'failed') return { target: 'detail', error: imports.requests.detail.error }
   if (imports.requests.rows.status === 'failed') return { target: 'rows', error: imports.requests.rows.error }
 })
-const submitFailure = computed(() => {
-  const error = imports.requests.submit.error
-  if (error instanceof HttpError && error.status === 409 && batch.value !== undefined) return
-  return error
-})
+const submitFailure = computed(() => imports.requests.submit.error)
 
 function isCurrentBatch(scope: string | undefined, id: string | undefined) {
   return scope !== undefined && id !== undefined && route.name === 'import-batch'
@@ -108,7 +105,7 @@ async function changePage(next: number) {
   })
 }
 
-// Implements: [AC-02] [AC-18] [INV-07]
+// Implements: [AC-02] [AC-18] [AC-23] [INV-07]
 async function submit() {
   const scope = scopeId.value
   const id = batchId.value
@@ -116,9 +113,10 @@ async function submit() {
   try {
     await imports.submit()
   } catch (error) {
-    // Other active failures render from requests.submit. Refresh only the named, visible rejected batch.
+    // Read the persisted rejection only for the current, visible batch.
     if (isCurrentBatch(scope, id) && imports.requests.submit.error === error
-      && error instanceof HttpError && error.status === 422 && error.batchId === id) {
+      && error instanceof HttpError && error.batchId === id
+      && (error.status === 422 || imports.submitConflictCode === 'PREVIEW_STALE')) {
       await loadDetail()
     }
     return
@@ -142,7 +140,7 @@ async function submit() {
       <button
         v-if="canRetryLoad(loadFailure.error) && loadFailure.target === 'detail'"
         type="button" @click="loadDetail"
-      >刷新批次</button>
+      >{{ imports.submitConflictCode === 'PREVIEW_STALE' ? '重试查询退回结果' : '刷新批次' }}</button>
       <button v-if="canRetryLoad(loadFailure.error) && batch && loadFailure.target === 'rows'" type="button" @click="loadRows">
         重试加载行
       </button>
@@ -153,8 +151,12 @@ async function submit() {
         <p>{{ failureMessage(submitFailure, '请稍后重试。') }}</p>
         <p v-if="requestId(submitFailure)">请求标识 {{ requestId(submitFailure) }}</p>
       </div>
+      <RouterLink
+        v-if="imports.submitConflictCode === 'PREVIEW_STALE'"
+        :to="{ name: 'import-batches', params: { scopeId } }"
+      >重新上传并预览</RouterLink>
       <button
-        v-if="submitFailure instanceof HttpError && submitFailure.status === 409 && imports.requests.detail.status === 'idle'"
+        v-else-if="imports.submitConflictCode === 'BATCH_REVISION_CONFLICT' && imports.requests.detail.status === 'idle'"
         type="button" @click="loadDetail"
       >刷新批次</button>
     </div>
@@ -278,6 +280,7 @@ button {
 button:disabled { opacity: .6; cursor: default; }
 :is(button, a):focus-visible { outline: 2px solid #155562; outline-offset: 2px; }
 .notice button { margin-top: .75rem; }
+.notice a { display: inline-block; margin-top: .75rem; color: #155562; }
 
 .counts, .pagination { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; }
 .counts dd { margin: 0; font-size: 1.25rem; font-weight: 700; }

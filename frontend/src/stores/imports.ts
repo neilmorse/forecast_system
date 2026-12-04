@@ -33,6 +33,10 @@ export const useImportsStore = defineStore('imports', () => {
     rows: { status: 'idle' },
     submit: { status: 'idle' },
   })
+  const submitConflictCode = computed(() => {
+    const { error } = requests.submit
+    if (error instanceof HttpError && error.status === 409) return error.code
+  })
 
   function clearList() {
     batches.value = undefined
@@ -152,6 +156,9 @@ export const useImportsStore = defineStore('imports', () => {
         requireBatchMatch(result, scope, id)
         batchId.value = result.id
         batch.value = result
+        // Implements: [AC-23]. Keep the re-upload guidance on the persisted rejection.
+        const conflict = submitConflictCode.value
+        if (conflict !== undefined && conflict !== 'PREVIEW_STALE') requests.submit = { status: 'idle' }
       }, receiveQueryFailure)
   }
 
@@ -162,7 +169,7 @@ export const useImportsStore = defineStore('imports', () => {
       (result) => { rows.value = result }, receiveQueryFailure)
   }
 
-  // Implements: [AC-02] [AC-18] [INV-07]
+  // Implements: [AC-02] [AC-18] [AC-23] [INV-07]
   async function submit(): Promise<void> {
     const current = batch.value
     if (current === undefined) throw new Error('请先查询导入批次')
@@ -171,10 +178,11 @@ export const useImportsStore = defineStore('imports', () => {
       (error) => {
         if (!(error instanceof HttpError)) return
         if (error.status === 404) clearBatchResult()
-        if (error.status === 409) clearBatchResult(error.batchId ?? current.id)
+        if (error.status === 409) clearBatchResult(current.id)
         if (error.status === 422) clearBatchResult(error.batchId)
       })
   }
 
-  return { scopeId, batchId, batch, batches, rows, revision, requests, upload, loadBatches, loadBatch, loadRows, submit }
+  return { scopeId, batchId, batch, batches, rows, revision, requests, submitConflictCode,
+    upload, loadBatches, loadBatch, loadRows, submit }
 })
