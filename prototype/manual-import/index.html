@@ -1,0 +1,1166 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>人工导入原型 · 招聘数据溯源</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --text: #243642;
+      --muted: #536875;
+      --line: #dce5ea;
+      --control-line: #718692;
+      --soft: #f5f8fa;
+      --workspace: #f1f5f7;
+      --sidebar: #073b5b;
+      --sidebar-deep: #052f49;
+      --primary: #096a9d;
+      --primary-hover: #07547d;
+      --error: #9b352b;
+      --error-bg: #fff6f4;
+      --warning: #806018;
+      --warning-bg: #fffaf0;
+      --success: #28734c;
+      --success-bg: #f1f9f4;
+    }
+    * { box-sizing: border-box; }
+    html { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; color: var(--text); background: var(--workspace); }
+    body { margin: 0; line-height: 1.6; }
+    button, input, select, textarea { font: inherit; }
+    button, select, input[type="file"] { min-height: 38px; }
+    button, a, input, select, textarea, summary { outline-offset: 3px; }
+    :focus-visible { outline: 3px solid #a84b0d; }
+    .sidebar :focus-visible { outline-color: #ffb36c; }
+    a { color: var(--primary); text-underline-offset: 3px; }
+    a:hover { color: var(--primary-hover); }
+    .page-heading > a, .actions a, td a, .row-body > a, .summary-list dd a { display: inline-flex; min-height: 24px; align-items: center; }
+    h1, h2, h3, p { margin-top: 0; }
+    h1 { margin-bottom: .35rem; font-size: 1.65rem; line-height: 1.35; }
+    h2 { margin-bottom: .75rem; font-size: 1.12rem; }
+    h3 { margin-bottom: .5rem; font-size: 1rem; }
+    .skip-link { position: fixed; left: 1rem; top: -5rem; padding: .5rem; background: #fff; z-index: 20; }
+    .skip-link:focus { top: 1rem; }
+    .business-app { display: grid; grid-template-columns: 216px minmax(0, 1fr); grid-template-rows: auto 1fr; min-height: 100vh; }
+    .sidebar { grid-row: 1 / -1; position: sticky; top: 0; display: flex; flex-direction: column; height: 100vh; padding: 22px 16px 16px; overflow-y: auto; background: var(--sidebar); color: #fff; }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-mark { display: grid; flex: 0 0 38px; height: 38px; place-items: center; border: 1px solid #81a9bf; border-radius: 4px; color: #fff; font-size: 1.15rem; font-weight: 700; }
+    .brand strong { display: block; font-size: 1rem; letter-spacing: .04em; }
+    .brand small { display: block; margin-top: 2px; color: #a9c5d5; font-size: .68rem; letter-spacing: .08em; }
+    .scope-card { margin: 24px 0 20px; padding: 12px; border: 1px solid #2b607d; border-radius: 4px; background: var(--sidebar-deep); }
+    .scope-card span { display: block; color: #a9c5d5; font-size: .75rem; }
+    .scope-card strong { display: block; margin: 3px 0; font-size: .9rem; }
+    .scope-card small { color: #c8d9e3; font-size: .75rem; }
+    .nav-label { margin: 0 0 6px 10px; color: #8fb1c4; font-size: .72rem; }
+    .nav { display: grid; gap: 4px; }
+    .nav a { display: flex; align-items: center; min-height: 42px; padding: 8px 12px; border-radius: 4px; color: #d6e5ed; text-decoration: none; }
+    .nav a::before { width: 6px; height: 6px; margin-right: 10px; border: 1px solid currentColor; border-radius: 1px; content: ""; }
+    .nav a:hover { background: #104d6e; color: #fff; }
+    .nav a[aria-current="page"] { background: #14648c; box-shadow: inset 3px 0 #72c4e8; color: #fff; font-weight: 600; }
+    .sidebar-bottom { margin-top: auto; padding-top: 24px; }
+    .system-note { margin: 12px 2px 0; color: #a9c5d5; font-size: .72rem; }
+    .topbar { grid-column: 2; display: flex; min-height: 62px; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 28px; border-bottom: 1px solid var(--line); background: #fff; }
+    .breadcrumb { margin: 0; color: var(--muted); font-size: .85rem; }
+    .breadcrumb strong { color: var(--text); font-weight: 600; }
+    .session-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 14px; }
+    .environment { display: inline-flex; align-items: center; gap: 6px; color: var(--success); font-size: .78rem; white-space: nowrap; }
+    .environment::before { width: 6px; height: 6px; border-radius: 50%; background: #48a576; content: ""; }
+    .identity { margin: 0; color: var(--muted); font-size: .82rem; }
+    .topbar button { min-height: 32px; padding: 3px 10px; font-size: .82rem; }
+    main { width: 100%; min-width: 0; margin: 0; padding: 26px 30px 44px; }
+    .business-app > main { grid-column: 2; max-width: 1400px; }
+    .page-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: .5rem 1rem; margin-bottom: 18px; }
+    .page-heading p { margin-bottom: 0; }
+    .page-heading > div > p:last-child { color: var(--muted); font-size: .9rem; }
+    .spec-ref { margin-bottom: 6px; color: var(--muted); font-size: .76rem; letter-spacing: .03em; }
+    .muted { color: var(--muted); }
+    .actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+    button { min-width: 44px; min-height: 38px; padding: 7px 15px; border: 1px solid var(--control-line); border-radius: 4px; background: #fff; color: var(--text); cursor: pointer; }
+    button:hover { background: var(--soft); }
+    button.primary { border-color: var(--primary); background: var(--primary); color: #fff; }
+    button.primary:hover { border-color: var(--primary-hover); background: var(--primary-hover); }
+    button.link-button { min-height: 32px; padding: .15rem 0; border: 0; background: transparent; color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    .panel { margin-bottom: 16px; padding: 20px; border: 1px solid var(--line); border-radius: 6px; background: #fff; box-shadow: 0 1px 2px rgb(19 53 70 / 3%); }
+    .panel-plain { padding: 0; border: 0; background: transparent; box-shadow: none; }
+    .form-row { display: grid; gap: .35rem; margin-bottom: 1rem; }
+    .form-row label { font-weight: 600; font-size: .9rem; }
+    input[type="text"], input[type="password"], input[type="search"], select, textarea { width: 100%; padding: 7px 10px; border: 1px solid var(--control-line); border-radius: 4px; background: #fff; color: var(--text); }
+    textarea { min-height: 82px; resize: vertical; }
+    input[type="file"] { width: 100%; min-width: 0; padding: 8px; border: 1px dashed var(--control-line); border-radius: 4px; background: #fafcfd; }
+    fieldset { min-width: 0; margin: 0 0 1rem; padding: 0; border: 0; }
+    legend { margin-bottom: .35rem; font-weight: 600; font-size: .9rem; }
+    .radio-row { display: flex; flex-wrap: wrap; gap: 1rem; }
+    .radio-row label { display: flex; align-items: center; gap: .35rem; min-height: 36px; }
+    input[type="radio"] { width: 17px; height: 17px; accent-color: var(--primary); }
+    .help { margin: -.5rem 0 1rem; color: var(--muted); font-size: .84rem; }
+    .form-row .help { margin: 0; overflow-wrap: anywhere; }
+    .notice { margin-bottom: 14px; padding: 12px 14px; border: 1px solid #c5dce8; border-left: 4px solid var(--primary); border-radius: 4px; background: #f3f9fc; }
+    .notice .spec-ref { display: block; margin-bottom: 2px; }
+    .notice p:last-child { margin: 4px 0 0; }
+    .notice.error { border-color: #e4bcb6; border-left-color: var(--error); background: var(--error-bg); color: var(--error); }
+    .notice.warning { border-color: #e7d5ab; border-left-color: var(--warning); background: var(--warning-bg); color: var(--warning); }
+    .notice.success { border-color: #bfdbc9; border-left-color: var(--success); background: var(--success-bg); color: var(--success); }
+    .status { display: inline-block; padding: 2px 8px; border: 1px solid #c8d5dc; border-radius: 3px; background: #f2f6f8; color: #526873; font-size: .78rem; white-space: nowrap; }
+    .status.success { border-color: #bfdbc9; background: var(--success-bg); color: var(--success); }
+    .status.error { border-color: #e4bcb6; background: var(--error-bg); color: var(--error); }
+    .status.warning { border-color: #e7d5ab; background: var(--warning-bg); color: var(--warning); }
+    .counts { display: grid; grid-template-columns: repeat(5, minmax(100px, 1fr)); gap: 10px; margin: 16px 0; }
+    .counts div { padding: 12px 14px; border: 1px solid var(--line); border-radius: 4px; background: #f9fbfc; }
+    .counts dt { color: var(--muted); font-size: .78rem; }
+    .counts dd { margin: 2px 0 0; color: #163f54; font-size: 1.35rem; font-weight: 700; }
+    .summary-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .3rem 1rem; margin: 0 0 1rem; }
+    .summary-list dt { font-weight: 600; }
+    .summary-list dd { margin: 0; overflow-wrap: anywhere; }
+    .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 5px; background: #fff; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: .88rem; }
+    th, td { padding: 11px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    thead th { background: #f4f8fa; color: #506672; font-size: .8rem; font-weight: 600; white-space: nowrap; }
+    tbody tr:hover { background: #fafcfd; }
+    tbody tr:last-child th, tbody tr:last-child td { border-bottom: 0; }
+    tbody th { white-space: nowrap; }
+    .row-list { display: grid; gap: 12px; }
+    .row-card { overflow: hidden; border: 1px solid var(--line); border-radius: 5px; background: #fff; }
+    .row-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; padding: 10px 14px; border-bottom: 1px solid var(--line); background: #f4f8fa; }
+    .row-heading h3 { margin: 0; }
+    .row-body { padding: 14px; }
+    .field-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 18px; margin: 0; }
+    .field-grid div { min-width: 0; }
+    .field-grid dt { color: var(--muted); font-size: .78rem; }
+    .field-grid dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+    .issue-list { margin: .5rem 0 0; padding-left: 1.25rem; }
+    .change { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+    .change-values { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: .75rem; }
+    .change-values div { padding: 10px; border: 1px solid var(--line); border-radius: 4px; background: #fafcfd; }
+    .change-values span { display: block; color: var(--muted); font-size: .78rem; }
+    details { margin: .75rem 0; }
+    summary { min-height: 32px; padding: .25rem 0; color: var(--primary); cursor: pointer; }
+    details .detail-content { padding: 12px; border-left: 3px solid #c6d8e2; background: var(--soft); }
+    .demo-settings { margin: 0; padding-top: 12px; border-top: 1px solid #2b607d; }
+    .demo-settings summary { color: #d6e5ed; font-size: .82rem; }
+    .demo-grid { display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 10px; padding: 12px; border: 1px solid #2b607d; border-radius: 4px; background: var(--sidebar-deep); }
+    .demo-grid .form-row { margin: 0; }
+    .demo-grid .wide { grid-column: 1 / -1; }
+    .demo-grid .muted { color: #b8ceda; font-size: .72rem; }
+    .demo-grid .actions { align-items: flex-start; flex-direction: column; }
+    .demo-grid button { width: 100%; }
+    .empty { margin: 0; padding: 24px 16px; border: 1px dashed #b7c7d0; border-radius: 5px; background: #fff; color: var(--muted); text-align: center; }
+    .footer-note { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: .78rem; }
+    .login-app { min-height: 100vh; background: #fff; }
+    .login-app > main { max-width: none; padding: 0; }
+    .login-shell { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(420px, .92fr); min-height: 100vh; }
+    .login-intro { display: flex; flex-direction: column; justify-content: center; padding: 48px clamp(36px, 6vw, 96px); background: var(--sidebar); color: #fff; }
+    .login-intro .brand { margin-bottom: clamp(48px, 9vh, 92px); }
+    .login-intro .spec-ref { color: #9fc1d3; }
+    .login-intro h1 { max-width: 650px; margin-bottom: 20px; color: #fff; font-size: clamp(2rem, 3.5vw, 3.25rem); font-weight: 600; letter-spacing: .02em; }
+    .login-intro > p:not(.spec-ref):not(.login-note) { max-width: 590px; color: #c9dce7; }
+    .login-facts { display: grid; grid-template-columns: repeat(3, 1fr); max-width: 590px; margin: 30px 0 0; padding: 20px 0; border-top: 1px solid #39647f; border-bottom: 1px solid #39647f; list-style: none; }
+    .login-facts li { padding-left: 20px; border-left: 1px solid #39647f; }
+    .login-facts li:first-child { padding-left: 0; border-left: 0; }
+    .login-facts strong { display: block; font-size: 1.45rem; font-weight: 500; }
+    .login-facts span { color: #a9c5d5; font-size: .78rem; }
+    .login-note { margin: 30px 0 0; color: #8fb1c4; font-size: .75rem; }
+    .login-form-side { display: grid; place-items: center; padding: 40px; background: #f4f7f9; }
+    .login-panel { width: min(100%, 420px); margin: 0; padding: 30px; border: 1px solid var(--line); border-radius: 6px; background: #fff; box-shadow: 0 4px 18px rgb(19 53 70 / 5%); }
+    .login-panel h2 { margin-bottom: 6px; font-size: 1.5rem; }
+    .login-panel > p:not(.spec-ref):not(.footer-note) { margin-bottom: 24px; color: var(--muted); font-size: .88rem; }
+    .login-panel > button { width: 100%; margin-top: 4px; }
+    .login-panel .footer-note { margin-bottom: 0; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+    @media (max-width: 1023px) {
+      .business-app { grid-template-columns: 188px minmax(0, 1fr); }
+      .sidebar { padding-right: 12px; padding-left: 12px; }
+      .topbar { padding-right: 20px; padding-left: 20px; }
+      main { padding: 22px 20px 36px; }
+      .field-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .counts { grid-template-columns: repeat(3, minmax(90px, 1fr)); }
+    }
+    @media (max-width: 899px) {
+      .login-shell { grid-template-columns: 1fr; }
+      .login-intro { min-height: auto; padding: 32px; }
+      .login-intro .brand { margin-bottom: 40px; }
+      .login-intro h1 { font-size: 2.2rem; }
+      .login-form-side { padding: 32px; }
+    }
+    @media (max-width: 767px) {
+      .business-app { display: block; }
+      .sidebar { position: static; height: auto; padding: 14px; }
+      .scope-card { margin: 14px 0 10px; padding: 8px 10px; }
+      .scope-card span, .scope-card small { display: inline; margin-right: 8px; }
+      .nav-label { display: none; }
+      .nav { display: flex; flex-wrap: wrap; gap: 6px; }
+      .nav a { min-height: 36px; padding: 6px 10px; }
+      .sidebar-bottom { padding-top: 10px; }
+      .demo-grid { grid-template-columns: 1fr; }
+      .system-note { display: none; }
+      .topbar { min-height: 54px; padding: 10px 14px; }
+      .breadcrumb { display: none; }
+      .session-tools { width: 100%; justify-content: space-between; }
+      main { padding: 18px 14px 32px; }
+      .panel { padding: 16px; }
+      .counts { grid-template-columns: repeat(2, 1fr); }
+      .field-grid, .change-values { grid-template-columns: 1fr; }
+      .summary-list { grid-template-columns: 1fr; gap: .1rem; }
+      .summary-list dd { margin-bottom: .45rem; }
+      .table-wrap { overflow: visible; border: 0; background: transparent; }
+      table, tbody, tr, th, td { display: block; }
+      thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      tbody tr { margin-bottom: 10px; overflow: hidden; border: 1px solid var(--line); border-radius: 5px; background: #fff; }
+      tbody tr:hover { background: #fff; }
+      tbody th, tbody td { border-bottom: 1px solid var(--line); }
+      tbody td:last-child { border-bottom: 0; }
+      tbody td::before { content: attr(data-label); display: block; margin-bottom: .15rem; color: var(--muted); font-size: .76rem; font-weight: 600; }
+    }
+    @media (max-width: 480px) {
+      .login-intro, .login-form-side { padding: 24px 18px; }
+      .login-intro .brand { margin-bottom: 32px; }
+      .login-intro h1 { font-size: 1.8rem; }
+      .login-facts { margin-top: 18px; padding: 14px 0; }
+      .login-facts li { padding-left: 10px; }
+      .login-facts strong { font-size: 1.15rem; }
+      .login-panel { padding: 20px; }
+      .environment { display: none; }
+      .identity { font-size: .75rem; }
+    }
+    @media (max-width: 380px) {
+      .actions { align-items: stretch; flex-direction: column; }
+      .actions button, .actions a { width: 100%; text-align: center; }
+      .actions a { justify-content: center; }
+      .login-facts span { font-size: .68rem; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+  <div id="app"></div>
+  <script>
+    "use strict";
+
+    const FIELD_LABELS = {
+      companyName: "企业名称", jobTitle: "岗位名称", publishedOn: "原始发布日期",
+      headcount: "招聘人数", region: "地区", education: "学历", experience: "经验",
+      salary: "薪资", descriptionExcerpt: "岗位描述（脱敏片段）", skillRequirements: "技能要求",
+      toolRequirements: "工具要求", engineeringCapabilities: "工程能力", sourceChannel: "来源渠道",
+      obtainedAt: "取得时间", sourcePublicationNumber: "发布编号", originalUrl: "原始链接", provenance: "出处"
+    };
+    const STATUS_LABELS = { READY: "整批可提交", REVIEW_REQUIRED: "待字段核验", COMMITTED: "整批已生效", REJECTED: "整批退回" };
+    const ACTION_LABELS = { INSERT: "新增", UPDATE: "更新", SKIP: "跳过" };
+    const ACTION_PERMISSIONS = { upload: "上传", preview: "预览", review: "核验", submit: "提交", query: "结果查询" };
+    const ROUTE_ACTIONS = { imports: "query", batch: "preview", publications: "query" };
+    const ROLE_LABELS = { DATA_ANALYST: "数据分析员", TEACHER: "教师" };
+    const SESSION_PATH = "/api/session";
+    // T005 登记样本所属的数据范围，其访问权仍由会话决定。
+    const SAMPLE_SCOPE_ID = "101";
+    const SOURCE = { sourceChannel: "合成招聘公告甲", obtainedAt: "2026-11-26T09:30:00+08:00" };
+
+    function publication(values) {
+      return {
+        companyName: "", jobTitle: "", publishedOn: null, headcount: null, region: null,
+        education: null, experience: null, salary: null, descriptionExcerpt: null,
+        skillRequirements: null, toolRequirements: null, engineeringCapabilities: null,
+        sourcePublicationNumber: null, originalUrl: null, provenance: null,
+        ...SOURCE, ...values
+      };
+    }
+
+    const P = {
+      validOne: publication({ companyName: "合成企业甲", jobTitle: "数据分析助理", originalUrl: "https://recruitment.example.test/notices/valid-001", provenance: "合成招聘公告甲第 1 条", sourcePublicationNumber: "VALID-001", publishedOn: "2026-11-25", region: "合成地区甲", education: "本科", descriptionExcerpt: "整理招聘数据并核对出处。", headcount: "3", skillRequirements: "统计分析", toolRequirements: "SQL", engineeringCapabilities: "数据核验" }),
+      validTwo: publication({ companyName: "合成企业乙", jobTitle: "数据整理助理", originalUrl: "https://recruitment.example.test/notices/valid-002", provenance: "合成招聘公告甲第 2 条", sourcePublicationNumber: "VALID-002", region: "合成地区甲", descriptionExcerpt: "整理来源证据。核对取得时间。", skillRequirements: "数据整理", toolRequirements: "电子表格" }),
+      first: publication({ companyName: "合成企业甲", jobTitle: "数据分析助理", sourcePublicationNumber: "000-REVIEW-A", originalUrl: "https://recruitment.example.test/Review/A?notice=1", provenance: "合成招聘公告甲第 1 条", education: "本科", headcount: "3" }),
+      firstNewEvidence: publication({ companyName: "合成企业甲", jobTitle: "数据分析助理", sourcePublicationNumber: "000-REVIEW-A", originalUrl: "https://recruitment.example.test/Review/A?notice=1", obtainedAt: "2026-11-27T09:30:00+08:00", provenance: "合成招聘公告甲第 1 条复取", education: "本科", headcount: "3" }),
+      differentIdentifiers: publication({ companyName: "合成企业甲", jobTitle: "数据分析助理", sourcePublicationNumber: "000-REVIEW-B", originalUrl: "https://recruitment.example.test/Review/A?notice=2", provenance: "合成招聘公告甲第 2 条", education: "本科", headcount: "3" }),
+      missingIdentifiers: publication({ companyName: "合成企业乙", jobTitle: "数据整理助理", provenance: "合成招聘公告甲第 3 条", headcount: "2" }),
+      headcountChange: publication({ companyName: "合成企业甲", jobTitle: "数据分析助理", sourcePublicationNumber: "000-REVIEW-A", originalUrl: "https://recruitment.example.test/Review/A?notice=1", obtainedAt: "2026-11-27T09:30:00+08:00", provenance: "合成招聘公告甲第 1 条人数勘误", headcount: "5" }),
+      educationMissing: publication({ companyName: "合成企业丙", jobTitle: "数据核验助理", sourcePublicationNumber: "000-REVIEW-C", originalUrl: "https://recruitment.example.test/Review/C", provenance: "合成招聘公告甲第 4 条", headcount: "3" }),
+      educationSupplemented: publication({ companyName: "合成企业丙", jobTitle: "数据核验助理", sourcePublicationNumber: "000-REVIEW-C", originalUrl: "https://recruitment.example.test/Review/C", obtainedAt: "2026-11-27T09:30:00+08:00", provenance: "合成招聘公告甲第 4 条补录", headcount: "3", education: "本科" }),
+      conflictingHeadcount: publication({ companyName: "合成企业甲", jobTitle: "数据分析助理", sourcePublicationNumber: "000-REVIEW-A", originalUrl: "https://recruitment.example.test/Review/A?notice=1", provenance: "合成招聘公告甲第 1 条", education: "本科", headcount: "5" }),
+      conflictingIdentifiers: publication({ companyName: "合成企业甲", jobTitle: "数据分析助理", sourcePublicationNumber: "000-REVIEW-A", originalUrl: "https://recruitment.example.test/Review/A?notice=2", provenance: "合成招聘公告甲待核对出处", education: "本科", headcount: "3" }),
+      privacyUpdate: publication({ companyName: "合成企业甲", jobTitle: "数据分析助理", sourcePublicationNumber: "000-REVIEW-A", originalUrl: "https://recruitment.example.test/Review/A?notice=1", obtainedAt: "2026-11-27T09:30:00+08:00", provenance: "合成人数与技能勘误", descriptionExcerpt: "合成统计技能", skillRequirements: "合成统计技能", headcount: "5" }),
+      privacyNew: publication({ companyName: "合成隐私企业", jobTitle: "证据核验助理", sourcePublicationNumber: "PRIVACY-AC24", originalUrl: "https://recruitment.example.test/Privacy", obtainedAt: "2026-11-27T09:30:00+08:00", provenance: "合成隐私岗位出处", descriptionExcerpt: "合成隐私核验技能", skillRequirements: "合成隐私核验技能", headcount: "2" })
+    };
+
+    const CASES = {
+      valid: { label: "正常导入与未知值", ac: "AC-02", file: "valid" },
+      invalid: { label: "100 行中三处无效", ac: "AC-18", file: "invalid-100" },
+      sameFile: { label: "重提同一成功文件", ac: "AC-19", file: "same-successful-file--original" },
+      samePublication: { label: "另一文件同发布跳过", ac: "AC-19", file: "same-publication-different-file--original" },
+      identifiers: { label: "缺标识与同名异标识", ac: "AC-20", file: "review-cases" },
+      headcount: { label: "人数更新与预览过期", ac: "AC-21 / AC-23", file: "confirmed-headcount--headcount-change" },
+      supplement: { label: "旧值为空时补录学历", ac: "AC-21", file: "confirmed-supplement--education-supplement" },
+      unconfirmed: { label: "新增与未核验更新同批", ac: "AC-22", file: "unconfirmed-update--unconfirmed" },
+      contentConflict: { label: "同批同一发布人数冲突", ac: "AC-26", file: "same-batch-content-conflict--conflicting-headcount" },
+      identifierConflict: { label: "双标识指向不同发布", ac: "AC-26 / B3", file: "different-publications-for-two-identifiers--conflicting-identifiers" },
+      privacy: { label: "获准字段与脱敏展示", ac: "AC-24（展示侧）", file: "privacy" },
+      template: { label: "模板缺少企业名称表头", ac: "REQ-02", file: "template-missing-company" }
+    };
+
+    const state = {
+      session: null, scopeId: null, routeRequest: null, operation: null,
+      caseKey: "valid", format: "xlsx", stage: "original",
+      records: [], batches: [], currentBatchId: null, nextBatch: 1, nextPublication: 1,
+      successfulFiles: {},
+      externalChange: false, busy: "", feedback: null, selectedPublicationId: null,
+      localFile: null, publicationQuery: "", notice: null
+    };
+
+    const app = document.getElementById("app");
+    let sessionExpiryTimer;
+
+    function clone(value) { return JSON.parse(JSON.stringify(value)); }
+    function escapeHtml(value) {
+      return String(value ?? "").replace(/[&<>'"]/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[char]);
+    }
+    function display(value) { return value === null || value === undefined || value === "" ? "未知" : escapeHtml(value); }
+    function currentRoute() { return location.hash.replace(/^#/, "") || "login"; }
+    function currentBatch() { return state.batches.find(batch => batch.id === state.currentBatchId); }
+    function fileKey() { return state.caseKey === "samePublication" ? state.stage : "original"; }
+    function fileBase() { return state.caseKey === "samePublication" && state.stage === "new-evidence" ? "same-publication-different-file--new-evidence" : CASES[state.caseKey].file; }
+    function expectedFileName() { return `${fileBase()}.${state.format}`; }
+    function successKey() { return `${state.caseKey}|${state.format}|${fileKey()}`; }
+    function statusClass(status) { return status === "COMMITTED" ? "success" : status === "REJECTED" ? "error" : status === "REVIEW_REQUIRED" ? "warning" : ""; }
+    function resetCase(caseKey = state.caseKey) {
+      state.caseKey = caseKey;
+      state.stage = "original";
+      state.records = [];
+      state.batches = [];
+      state.currentBatchId = null;
+      state.nextBatch = 1;
+      state.nextPublication = 1;
+      state.successfulFiles = {};
+      state.externalChange = false;
+      state.busy = "";
+      state.operation = null;
+      state.localFile = null;
+      state.selectedPublicationId = null;
+      state.publicationQuery = "";
+      state.notice = null;
+      state.feedback = null;
+      if (["headcount", "unconfirmed", "privacy"].includes(caseKey)) state.records = [makeRecord("first")];
+      else if (caseKey === "supplement" || caseKey === "contentConflict") state.records = [makeRecord(caseKey === "supplement" ? "educationMissing" : "educationMissing")];
+      else if (caseKey === "identifierConflict") state.records = [makeRecord("first"), makeRecord("differentIdentifiers")];
+      else state.records = [];
+    }
+
+    function isSessionView(view) {
+      return typeof view?.userId === "string"
+        && Array.isArray(view.roles) && view.roles.every(role => typeof role === "string")
+        && Array.isArray(view.scopes) && view.scopes.every(scope =>
+          typeof scope?.id === "string" && typeof scope.label === "string");
+    }
+
+    function hasSampleAccess(view, scopeId) {
+      return scopeId === SAMPLE_SCOPE_ID && view?.roles.includes("DATA_ANALYST")
+        && view.scopes.some(scope => scope.id === scopeId);
+    }
+
+    function roleLabels(view) {
+      return view.roles.map(role => Object.hasOwn(ROLE_LABELS, role) ? ROLE_LABELS[role] : role).join("、");
+    }
+
+    async function sessionRequest(method, { token, credentials } = {}) {
+      const headers = { Accept: "application/json" };
+      if (token) headers.Authorization = "Bearer " + token;
+      if (credentials) headers["Content-Type"] = "application/json";
+      const response = await fetch(SESSION_PATH, {
+        method, headers, body: credentials && JSON.stringify(credentials),
+        mode: "same-origin", credentials: "omit", redirect: "error", cache: "no-store",
+        signal: AbortSignal.timeout(10000)
+      });
+      return { status: response.status, data: response.status === 200 ? await response.json() : undefined };
+    }
+
+    async function checkPermission(session, scopeId) {
+      if (!session || session.expiresAt <= Date.now()) return { result: "expired" };
+      let response;
+      try {
+        response = await sessionRequest("GET", { token: session.token });
+      } catch {
+        return { result: "unavailable" };
+      }
+      if (response.status === 401 || session.expiresAt <= Date.now()) return { result: "expired" };
+      if (response.status === 403) return { result: "denied" };
+      const view = response.data;
+      if (response.status !== 200 || !isSessionView(view)) return { result: "unavailable" };
+      if (view.userId !== session.view.userId) return { result: "expired" };
+      return { result: hasSampleAccess(view, scopeId) ? "allowed" : "denied", view };
+    }
+
+    function showLogin(feedback = null, { endSession = false, discardData = endSession } = {}) {
+      state.routeRequest = null;
+      state.operation = null;
+      state.scopeId = null;
+      state.busy = "";
+      if (endSession) {
+        window.clearTimeout(sessionExpiryTimer);
+        state.session = null;
+      }
+      if (discardData) resetCase();
+      state.feedback = feedback;
+      history.replaceState(null, "", "#login");
+      focusPage();
+    }
+
+    function expireSession() {
+      showLogin({ type: "error", state: "STATE-02", title: "会话已失效", text: "请重新登录后再继续。" }, { endSession: true });
+      focusNotice();
+    }
+
+    async function signIn(form) {
+      if (state.busy || state.session) return;
+      const formData = new FormData(form);
+      const credentials = { username: String(formData.get("username") ?? "").trim(), password: String(formData.get("password") ?? "") };
+      if (!credentials.username || !credentials.password) {
+        state.feedback = { type: "error", title: "请输入账号和密码", text: "补齐后重新登录。" };
+        render();
+        return;
+      }
+      if (location.protocol !== "https:") {
+        state.feedback = { type: "error", title: "请使用 HTTPS 入口登录", text: "请从项目的同源 HTTPS 验收入口打开原型。" };
+        render();
+        return;
+      }
+      state.busy = "login";
+      state.feedback = null;
+      render();
+      let response;
+      try {
+        response = await sessionRequest("POST", { credentials });
+      } catch {
+        response = { status: 0 };
+      } finally {
+        form.elements.password.value = "";
+        state.busy = "";
+      }
+      const { data, status } = response;
+      const expiresAt = Date.parse(data?.expiresAt);
+      if (status === 200 && data?.tokenType === "Bearer" && typeof data.accessToken === "string"
+        && data.accessToken.trim() && expiresAt > Date.now() && isSessionView(data.session)) {
+        const session = { token: data.accessToken, expiresAt, view: data.session };
+        state.session = session;
+        sessionExpiryTimer = window.setTimeout(() => {
+          if (state.session === session) expireSession();
+        }, expiresAt - Date.now());
+        render();
+        document.getElementById("authorized-scope")?.focus();
+        return;
+      }
+      const title = status === 401 ? "账号或密码错误" : status === 429 ? "登录请求过于频繁" : "暂时无法完成账号登录";
+      const text = status === 400 || status === 401 ? "请核对登录信息后重试。" : "请稍后重试。";
+      state.feedback = { type: "error", title, text };
+      render();
+      focusNotice();
+    }
+
+    async function signOut() {
+      const session = state.session;
+      if (!session) return;
+      showLogin(null, { endSession: true });
+      state.busy = "logout";
+      render();
+      let result;
+      try {
+        result = await sessionRequest("DELETE", { token: session.token });
+      } catch {
+        result = { status: 0 };
+      }
+      state.busy = "";
+      if (![204, 401].includes(result.status)) {
+        state.feedback = { type: "error", title: "未能确认服务器登出", text: "浏览器会话已清除。请检查账号服务状态。" };
+      }
+      render();
+      document.getElementById("username")?.focus();
+    }
+
+    function makeRecord(key) {
+      const record = clone(P[key]);
+      record.id = `P-${String(state.nextPublication++).padStart(3, "0")}`;
+      record.version = 1;
+      record.reviews = [];
+      return record;
+    }
+
+    function row(rowNumber, action, data, extra = {}) {
+      return { rowNumber, action, publication: clone(data), warnings: [], issues: [], changes: [], ...extra };
+    }
+
+    function previewForCase() {
+      switch (state.caseKey) {
+        case "valid":
+          return { status: "READY", totalRows: 2, rows: [row(2, "INSERT", P.validOne), row(3, "INSERT", P.validTwo)] };
+        case "invalid":
+          return { status: "REJECTED", totalRows: 100, reason: "INVALID_ROWS", rows: [
+            row(8, null, publication({ companyName: null, jobTitle: "合成岗位 8" }), { issues: [{ fields: ["企业名称"], reason: "企业名称必填" }] }),
+            row(45, null, publication({ companyName: "合成企业 45", jobTitle: "合成岗位 45", headcount: "3.5" }), { issues: [{ fields: ["招聘人数"], reason: "招聘人数须为正整数或留空" }] }),
+            row(92, null, publication({ companyName: "合成企业 92", jobTitle: "合成岗位 92" }), { issues: [{ fields: ["原始链接", "出处"], reason: "至少填写原始链接或出处之一" }] })
+          ] };
+        case "sameFile":
+        case "samePublication":
+          return state.caseKey === "samePublication" && state.stage === "new-evidence"
+            ? { status: "READY", totalRows: 1, rows: [row(2, "SKIP", P.firstNewEvidence)] }
+            : { status: "READY", totalRows: 1, rows: [row(2, "INSERT", P.first)] };
+        case "identifiers":
+          return { status: "READY", totalRows: 3, rows: [
+            row(2, "INSERT", P.missingIdentifiers, { warnings: ["缺少发布编号和原始链接；有出处，可导入，但跨文件重复无法可靠判断。"] }),
+            row(3, "INSERT", P.first),
+            row(4, "INSERT", P.differentIdentifiers, { warnings: ["企业名称和岗位名称与第 3 行相同，但发布标识不同；仅作为疑似重复线索，两条发布分别保留。"] })
+          ] };
+        case "headcount": {
+          const existing = state.records[0];
+          return { status: "REVIEW_REQUIRED", totalRows: 1, rows: [row(2, "UPDATE", P.headcountChange, {
+            publicationId: existing.id,
+            changes: [{ field: "headcount", previousValue: existing.headcount, proposedValue: "5" }],
+            retained: [{ field: "education", value: existing.education }]
+          })] };
+        }
+        case "supplement": {
+          const existing = state.records[0];
+          return { status: "REVIEW_REQUIRED", totalRows: 1, rows: [row(2, "UPDATE", P.educationSupplemented, {
+            publicationId: existing.id,
+            changes: [{ field: "education", previousValue: existing.education, proposedValue: "本科" }]
+          })] };
+        }
+        case "unconfirmed":
+          return { status: "REVIEW_REQUIRED", totalRows: 2, rows: [
+            row(2, "INSERT", P.educationMissing),
+            row(3, "UPDATE", P.headcountChange, { publicationId: state.records[0].id, changes: [{ field: "headcount", previousValue: state.records[0].headcount, proposedValue: "5" }] })
+          ] };
+        case "contentConflict":
+          return { status: "REJECTED", totalRows: 2, reason: "CONTENT_CONFLICT", rows: [
+            row(2, null, P.first, { issues: [{ fields: ["招聘人数"], reason: "与第 3 行可确认为同一次发布，但招聘人数分别为 3 和 5。" }] }),
+            row(3, null, P.conflictingHeadcount, { issues: [{ fields: ["招聘人数"], reason: "与第 2 行可确认为同一次发布，但招聘人数分别为 3 和 5。" }] })
+          ] };
+        case "identifierConflict":
+          return { status: "REJECTED", totalRows: 1, reason: "IDENTIFIER_CONFLICT", rows: [
+            row(2, null, P.conflictingIdentifiers, { issues: [{ fields: ["发布编号", "原始链接"], reason: "发布编号 000-REVIEW-A 与原始链接分别指向两条已有发布；请核对源文件，已有归属保持不变。" }] })
+          ] };
+        case "privacy": {
+          const existing = state.records[0];
+          return { status: "REVIEW_REQUIRED", totalRows: 2, rows: [
+            row(2, "UPDATE", P.privacyUpdate, { publicationId: existing.id, changes: [
+              { field: "headcount", previousValue: existing.headcount, proposedValue: "5" },
+              { field: "skillRequirements", previousValue: existing.skillRequirements, proposedValue: "合成统计技能" },
+              { field: "descriptionExcerpt", previousValue: existing.descriptionExcerpt, proposedValue: P.privacyUpdate.descriptionExcerpt }
+            ] }),
+            row(3, "INSERT", P.privacyNew)
+          ] };
+        }
+        case "template":
+          return { status: "REJECTED", totalRows: 0, reason: "TEMPLATE", fileIssue: "模板校验失败：缺少必填表头“企业名称”。请更正模板后重新上传。", rows: [] };
+        default:
+          throw new Error("未登记的演示用例");
+      }
+    }
+
+    function batchCounts(batch) {
+      return {
+        insert: batch.rows.filter(item => item.action === "INSERT").length,
+        update: batch.rows.filter(item => item.action === "UPDATE").length,
+        skip: batch.rows.filter(item => item.action === "SKIP").length,
+        warnings: batch.rows.filter(item => item.warnings.length).length,
+        errors: batch.rows.filter(item => item.issues.length).length
+      };
+    }
+
+    function createBatch() {
+      const preview = previewForCase();
+      const id = `B-${String(state.nextBatch++).padStart(3, "0")}`;
+      const batch = {
+        id, caseKey: state.caseKey, format: state.format, fileKey: fileKey(), fileName: expectedFileName(),
+        status: preview.status, reason: preview.reason || null, fileIssue: preview.fileIssue || null,
+        totalRows: preview.totalRows, rows: preview.rows, createdAt: "2026-12-03 10:00",
+        completedAt: preview.status === "REJECTED" ? "2026-12-03 10:00" : null,
+        lastFailure: null, reused: false, confirmations: {},
+        previewVersion: state.caseKey === "headcount" ? state.records[0].version : null
+      };
+      batch.counts = batchCounts(batch);
+      state.batches.unshift(batch);
+      state.currentBatchId = id;
+      state.feedback = null;
+      return batch;
+    }
+
+    function rejectPermission(action, decision, routeEntry = false) {
+      if (decision.result === "expired") {
+        expireSession();
+        return;
+      }
+      if (decision.result === "denied") {
+        showLogin({
+          type: "error", state: "STATE-02", title: "访问被拒绝",
+          text: `当前会话无权执行${ACTION_PERMISSIONS[action]}操作。`
+        }, { endSession: !decision.view, discardData: true });
+      } else if (action === "submit" && state.scopeId) {
+        const batch = currentBatch();
+        if (batch) batch.lastFailure = "AUTHORIZATION_UNAVAILABLE";
+        state.notice = { type: "error", state: "STATE-18", title: "无法核实提交权限", text: "授权依赖暂不可用，本次提交未生效。恢复后请重新核对并提交。" };
+        render();
+      } else {
+        const feedback = { type: "error", title: "暂时无法核实权限", text: "请检查账号服务状态后重试。" };
+        if (routeEntry) showLogin(feedback);
+        else { state.feedback = feedback; render(); }
+      }
+      focusNotice();
+    }
+
+    // [REQ-01] [AC-25] 业务动作与验收尝试共用当前会话检查。
+    async function runAuthorized(action, apply, { scopeId = state.scopeId, showProgress = false } = {}) {
+      if (state.busy || state.routeRequest) return;
+      const operation = { session: state.session, route: currentRoute() };
+      state.operation = operation;
+      state.busy = action;
+      state.feedback = null;
+      if (showProgress) {
+        render();
+        await new Promise(resolve => window.setTimeout(resolve, 600));
+      }
+      if (state.operation !== operation) return;
+      const decision = await checkPermission(operation.session, scopeId);
+      if (state.operation !== operation) return;
+      state.operation = null;
+      state.busy = "";
+      if (state.session !== operation.session || currentRoute() !== operation.route) return;
+      if (decision.view) state.session.view = decision.view;
+      if (decision.result === "allowed") apply();
+      else rejectPermission(action, decision);
+    }
+
+    function upload() {
+      const file = state.localFile;
+      state.localFile = null;
+      if (file?.name !== expectedFileName()) {
+        state.feedback = { type: "error", title: file ? "未登记文件" : "请选择文件", text: `请选择本案的登记样本 ${expectedFileName()}。` };
+        render();
+        document.getElementById("local-file").focus();
+        return;
+      }
+      const originalId = state.successfulFiles[successKey()];
+      if (originalId) {
+        state.currentBatchId = originalId;
+        const original = currentBatch();
+        original.reused = true;
+        state.notice = { type: "success", state: "STATE-08", title: "已找到原成功批次", text: `同一授权范围内已成功导入的相同文件不重复生效。正在查看原批次 ${original.id}。` };
+        navigate("batch");
+        return;
+      }
+      const batch = createBatch();
+      if (batch.status === "REJECTED") {
+        state.notice = { type: "error", state: batch.reason === "TEMPLATE" ? "STATE-16" : batch.reason === "CONTENT_CONFLICT" ? "STATE-10" : batch.reason === "IDENTIFIER_CONFLICT" ? "STATE-17" : "STATE-09", title: "整批退回", text: batch.fileIssue || "本批存在阻断问题，所有行均未生效。请定位问题并更正文件。" };
+      } else {
+        state.notice = { type: "success", state: batch.status === "READY" ? "STATE-03" : "STATE-07", title: "预览已生成", text: batch.status === "READY" ? "校验通过，可核对行决定并提交整批。" : "存在待核验字段。可核对出处并确认，也可尝试提交以验证未核验整批退回。" };
+      }
+      navigate("batch");
+    }
+
+    function confirmationKey(rowNumber, field) { return `${rowNumber}:${field}`; }
+
+    function allConfirmed(batch) {
+      return batch.rows.every(item => item.changes.every(change => batch.confirmations[confirmationKey(item.rowNumber, change.field)]?.confirmed));
+    }
+
+    function confirmChange(rowNumber, field) {
+      const batch = currentBatch();
+      if (!batch || ["COMMITTED", "REJECTED"].includes(batch.status)) return;
+      const input = document.getElementById(`basis-${rowNumber}-${field}`);
+      const basis = input ? input.value.trim() : "";
+      if (!basis) {
+        state.feedback = { type: "error", title: "缺少核验依据", text: `请先填写第 ${rowNumber} 行${FIELD_LABELS[field]}的核验依据，再确认此字段。` };
+        render();
+        document.getElementById(`basis-${rowNumber}-${field}`)?.focus();
+        return;
+      }
+      batch.confirmations[confirmationKey(rowNumber, field)] = { basis, confirmed: true };
+      batch.status = allConfirmed(batch) ? "READY" : "REVIEW_REQUIRED";
+      state.feedback = { type: "success", state: batch.status === "READY" ? "STATE-03" : "STATE-07", title: "字段已确认", text: batch.status === "READY" ? "全部更新已确认，整批现在可以提交。" : "仍有其他字段待核验。" };
+      render();
+      focusNotice();
+    }
+
+    function submitBatch() {
+      const batch = currentBatch();
+      if (!batch || ["COMMITTED", "REJECTED"].includes(batch.status)) return;
+      batch.lastFailure = null;
+      if (batch.previewVersion !== null && batch.previewVersion !== state.records[0].version) {
+        batch.status = "REJECTED";
+        batch.reason = "STALE";
+        batch.completedAt = "2026-12-03 10:06";
+        state.notice = { type: "error", state: "STATE-12", title: "预览已过期，整批退回", text: "预览后另一授权操作已将相关发布招聘人数改为 9。本批未覆盖该值；请查看最新记录并重新预览。" };
+        render();
+        focusNotice();
+        return;
+      }
+      if (!allConfirmed(batch)) {
+        batch.status = "REJECTED";
+        batch.reason = "UNCONFIRMED";
+        batch.completedAt = "2026-12-03 10:05";
+        batch.rows.forEach(item => item.changes.forEach(change => {
+          if (!batch.confirmations[confirmationKey(item.rowNumber, change.field)]?.confirmed) {
+            item.issues.push({ fields: [FIELD_LABELS[change.field]], reason: "提交时该更新仍未核验；本批新增和更新均未生效。" });
+          }
+        }));
+        batch.counts = batchCounts(batch);
+        state.notice = { type: "error", state: "STATE-11", title: "存在未核验更新，整批退回", text: "退回结果已定位待核验行和字段。本批有效新增与更新均未生效，可重新预览并补齐核验。" };
+        render();
+        focusNotice();
+        return;
+      }
+      commitBatch(batch);
+      state.notice = { type: "success", state: "STATE-13", title: "整批已生效", text: "已确认字段一次生效，输入空白保留原有值。批次结果、招聘发布和核验依据现在可以查询。" };
+      render();
+      focusNotice();
+    }
+
+    function commitBatch(batch) {
+      batch.status = "COMMITTED";
+      batch.completedAt = "2026-12-03 10:04";
+      batch.reason = null;
+      batch.lastFailure = null;
+      batch.rows.forEach(item => {
+        if (item.action === "INSERT") {
+          const record = clone(item.publication);
+          record.id = `P-${String(state.nextPublication++).padStart(3, "0")}`;
+          record.version = 1;
+          record.batchId = batch.id;
+          record.reviews = [];
+          state.records.push(record);
+        }
+        if (item.action === "UPDATE") {
+          const record = state.records.find(candidate => candidate.id === item.publicationId);
+          item.changes.forEach(change => {
+          const confirmation = batch.confirmations[confirmationKey(item.rowNumber, change.field)];
+            if (!confirmation?.confirmed) return;
+            record[change.field] = change.proposedValue;
+            record.reviews.push({ rowNumber: item.rowNumber, field: change.field, previousValue: change.previousValue, proposedValue: change.proposedValue, basis: confirmation.basis, batchId: batch.id });
+          });
+          record.obtainedAt = item.publication.obtainedAt;
+          record.provenance = item.publication.provenance;
+          record.batchId = batch.id;
+          record.version += 1;
+        }
+      });
+      state.successfulFiles[`${batch.caseKey}|${batch.format}|${batch.fileKey}`] = batch.id;
+      if (state.caseKey === "samePublication" && state.stage === "original") state.stage = "new-evidence";
+    }
+
+    function reselectSample() {
+      const batch = currentBatch();
+      state.caseKey = ["UNCONFIRMED", "STALE"].includes(batch.reason) ? batch.caseKey : "valid";
+      state.format = batch.format;
+      state.localFile = null;
+      state.notice = null;
+      navigate("imports");
+    }
+
+    function simulateExternalChange() {
+      if (state.caseKey !== "headcount" || !state.records[0]) return;
+      state.records[0].headcount = "9";
+      state.records[0].version += 1;
+      state.externalChange = true;
+      state.feedback = { type: "warning", title: "另一授权操作已生效", text: "相关发布的招聘人数已改为 9。当前旧预览仍保留原核对起点，可继续尝试提交以验证过期退回。" };
+      render();
+    }
+
+    function focusNotice() { document.querySelector(".notice")?.setAttribute("tabindex", "-1"); document.querySelector(".notice")?.focus(); }
+
+    function headerTemplate(route) {
+      const scope = state.session.view.scopes.find(item => item.id === state.scopeId);
+      return `<aside class="sidebar" aria-label="工作区侧栏">
+        <div class="brand"><span class="brand-mark" aria-hidden="true">产</span><div><strong>产业人才智库</strong><small>INDUSTRY TALENT DATA</small></div></div>
+        <div class="scope-card"><span>当前授权范围</span><strong>${escapeHtml(scope.label)}</strong><small>${escapeHtml(roleLabels(state.session.view))}</small></div>
+        <p class="nav-label">数据接入与查询</p>
+        <nav class="nav" aria-label="主导航">
+          <a href="#imports" ${route === "imports" || route === "batch" ? 'aria-current="page"' : ""}>导入与批次</a>
+          <a href="#publications" ${route === "publications" ? 'aria-current="page"' : ""}>招聘发布</a>
+        </nav>
+        <div class="sidebar-bottom">
+          <details class="demo-settings">
+            <summary>演示条件</summary>
+            <div class="demo-grid">
+              <div class="wide actions"><button type="button" data-action="reset">重置本案</button><span class="muted">恢复合成数据初态并退出。</span></div>
+            </div>
+          </details>
+          <p class="system-note">人工导入原型 · 全部使用合成数据</p>
+        </div>
+      </aside>`;
+    }
+
+    function topbarTemplate(route) {
+      const section = route === "publications" ? "数据查询" : "数据接入";
+      const page = { imports: "导入与批次", batch: "批次预览与结果", publications: "招聘发布与出处" }[route];
+      return `<header class="topbar"><p class="breadcrumb">${section}<span aria-hidden="true"> / </span><strong>${page}</strong></p><div class="session-tools"><span class="environment">本地演示环境</span><button type="button" data-action="logout">退出</button></div></header>`;
+    }
+
+    function feedbackTemplate() {
+      if (!state.feedback) return "";
+      const item = state.feedback;
+      return `<div class="notice ${item.type || ""}" role="${item.type === "error" ? "alert" : "status"}">${item.state ? `<span class="spec-ref">${item.state}</span>` : ""}<strong>${escapeHtml(item.title)}</strong><p>${escapeHtml(item.text)}</p></div>`;
+    }
+
+    function scopeTemplate(view) {
+      const options = view.scopes.map(scope => `<option value="${escapeHtml(scope.id)}">${escapeHtml(scope.label)}</option>`).join("");
+      const actions = Object.entries(ACTION_PERMISSIONS).map(([action, label]) => `<option value="${action}">${label}</option>`).join("");
+      return `<p class="identity">当前角色 · ${escapeHtml(roleLabels(view) || "无业务角色")}</p>
+        ${options ? `<form data-form="scope" method="post">
+          <div class="form-row"><label for="authorized-scope">授权范围</label><select id="authorized-scope" name="scopeId">${options}</select></div>
+          <div class="actions"><button class="primary" type="submit">进入范围</button><button type="button" data-action="logout">退出</button></div>
+        </form>` : `<p>当前账号没有可用的授权范围。</p><button type="button" data-action="logout">退出</button>`}
+        <details class="demo-settings">
+          <summary>权限验收</summary>
+          <form data-form="permission-check" method="post">
+            <p class="help">选择登记样本和动作，使用当前会话复核权限。</p>
+            <div class="form-row"><label for="audit-action">验收动作</label><select id="audit-action" name="action">${actions}</select></div>
+            <div class="form-row"><label for="audit-sample">验收样本文件</label><input id="audit-sample" name="sample" type="file" accept=".xlsx,.csv" required></div>
+            <button type="submit">尝试验收动作</button>
+          </form>
+        </details>`;
+    }
+
+    function loginTemplate() {
+      return `<main id="main" class="login-shell">
+        <section class="login-intro" aria-labelledby="page-title">
+          <div class="brand"><span class="brand-mark" aria-hidden="true">产</span><div><strong>产业人才智库</strong><small>INDUSTRY TALENT DATA</small></div></div>
+          <p class="spec-ref">人工导入原型 · 数据接入</p>
+          <h1 id="page-title" tabindex="-1">产业数据库与<br>人才需求预测系统</h1>
+          <p>面向授权数据分析员，提供招聘数据导入、逐行核验与来源追溯。</p>
+          <ul class="login-facts" aria-label="原型范围"><li><strong>2 种</strong><span>统一文件格式</span></li><li><strong>4 个</strong><span>核心业务视图</span></li><li><strong>12 组</strong><span>合成验收用例</span></li></ul>
+          <p class="login-note">SCR-01 · FLOW-01 · AC-25　｜　导入业务使用合成样本</p>
+        </section>
+        <section class="login-form-side" aria-label="身份登录"><div class="login-panel">
+          <p class="spec-ref">授权身份核验</p><h2>${state.session ? "选择授权范围" : "登录工作台"}</h2>
+          ${feedbackTemplate()}
+          ${state.session ? scopeTemplate(state.session.view) : `<form data-form="login" method="post">
+            <div class="form-row"><label for="username">账号</label><input id="username" name="username" type="text" autocomplete="username" required></div>
+            <div class="form-row"><label for="password">密码</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>
+            <button class="primary" type="submit" ${state.busy ? "disabled" : ""}>${state.busy === "login" ? "正在登录…" : "登录"}</button>
+            ${state.busy === "login" ? '<p role="status">正在验证账号。</p>' : ""}
+          </form>`}
+          <p class="footer-note">身份和权限由现有账号服务验证。文件校验、提交和查询在浏览器内演示。</p>
+        </div></section>
+      </main>`;
+    }
+
+    function caseOptions() {
+      return Object.entries(CASES).map(([key, item]) => `<option value="${key}" ${state.caseKey === key ? "selected" : ""}>${item.label} · ${item.ac}</option>`).join("");
+    }
+
+    function importsTemplate() {
+      const batchList = state.batches.length === 0
+          ? `<p class="empty" role="status">当前授权范围暂无批次。请选择上方登记样本开始导入。</p>`
+          : `<div class="table-wrap" role="region" aria-label="获准批次列表" tabindex="0"><table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">批次</th><th role="columnheader" scope="col">文件</th><th role="columnheader" scope="col">状态</th><th role="columnheader" scope="col">新增 / 更新 / 跳过</th><th role="columnheader" scope="col">操作</th></tr></thead><tbody role="rowgroup">${state.batches.map(batch => `<tr role="row"><th role="rowheader" scope="row">${batch.id}</th><td role="cell" data-label="文件">${escapeHtml(batch.fileName)}</td><td role="cell" data-label="状态"><span class="status ${statusClass(batch.status)}">${STATUS_LABELS[batch.status]}</span></td><td role="cell" data-label="新增 / 更新 / 跳过">${batch.counts.insert} / ${batch.counts.update} / ${batch.counts.skip}</td><td role="cell" data-label="操作"><a href="#batch" data-action="open-batch" data-id="${batch.id}">查看结果</a></td></tr>`).join("")}</tbody></table></div>`;
+      return `<main id="main">
+        <div class="page-heading"><div><p class="spec-ref">SCR-02 · FLOW-02 / FLOW-04</p><h1 id="page-title" tabindex="-1">导入与批次</h1><p>上传一份统一模板文件，或核对当前授权范围内的既有批次。</p></div><a href="#publications">查询招聘发布</a></div>
+        ${feedbackTemplate()}
+        <section class="panel" aria-labelledby="upload-heading"><h2 id="upload-heading">选择演示文件</h2>
+          <div class="form-row"><label for="case">演示用例</label><select id="case" data-change="case" ${state.busy ? "disabled" : ""}>${caseOptions()}</select></div>
+          <p class="help">${CASES[state.caseKey].ac} · 切换用例会恢复该案初态。</p>
+          <fieldset ${state.busy ? "disabled" : ""}><legend>文件格式</legend><div class="radio-row"><label><input type="radio" name="format" value="xlsx" data-change="format" ${state.format === "xlsx" ? "checked" : ""}> Excel (.xlsx)</label><label><input type="radio" name="format" value="csv" data-change="format" ${state.format === "csv" ? "checked" : ""}> UTF-8 CSV (.csv)</label></div></fieldset>
+          ${state.caseKey === "samePublication" ? `<div class="notice"><strong>两步演示</strong><p>${state.stage === "original" ? "第一步：上传原文件并成功提交。" : "第二步：原文件已成功，现上传另一份含同一发布相同业务内容的文件。"}</p></div>` : ""}
+          <div class="form-row"><label for="local-file">本地登记样本</label><input id="local-file" type="file" accept=".xlsx,.csv" data-change="file" aria-required="true" aria-describedby="local-file-help" ${state.busy ? "disabled" : ""}><span class="help" id="local-file-help">请选择 <strong>${expectedFileName()}</strong>。模拟校验按文件名匹配登记样本。</span></div>
+          <p class="help" id="upload-progress"><strong>当前步骤：</strong>${state.busy === "upload" ? "校验文件" : "选择文件"}。<strong>下一步：</strong>${state.busy === "upload" ? "校验完成后查看批次预览或结果。" : "选择登记样本后，上传并校验。"}</p>
+          <button class="primary" type="button" data-action="upload" ${state.busy ? "disabled" : ""}>${state.busy === "upload" ? "正在模拟上传与校验…" : "上传并校验"}</button>
+          ${state.busy === "upload" ? `<p role="status" class="muted">正在核对模板、逐行有效性和发布身份，请稍候。</p>` : ""}
+        </section>
+        <section aria-labelledby="batches-heading"><h2 id="batches-heading">批次列表</h2>${batchList}</section>
+        <p class="footer-note">模拟上传：使用固定合成结果；真实字节解析、摘要计算、事务和持久留存不属于本原型的验证范围。</p>
+      </main>`;
+    }
+
+    function noticeTemplate() {
+      if (!state.notice) return "";
+      const item = state.notice;
+      return `<div class="notice ${item.type || ""}" role="${item.type === "error" ? "alert" : "status"}"><span class="spec-ref">${item.state || ""}</span><strong>${escapeHtml(item.title)}</strong><p>${escapeHtml(item.text)}</p></div>`;
+    }
+
+    function sourceDetails(data, title = "查看原始出处") {
+      return `<details><summary>${title}</summary><div class="detail-content"><dl class="summary-list"><dt>来源渠道</dt><dd>${display(data.sourceChannel)}</dd><dt>取得时间</dt><dd>${display(data.obtainedAt)}</dd><dt>发布编号</dt><dd>${display(data.sourcePublicationNumber)}</dd><dt>原始链接</dt><dd>${display(data.originalUrl)}</dd><dt>出处</dt><dd>${display(data.provenance)}</dd></dl><p class="muted">合成来源 · 仅展示获准出处，不打开站外页面。</p></div></details>`;
+    }
+
+    function rowFields(data) {
+      const keys = ["companyName", "jobTitle", "headcount", "publishedOn", "region", "education", "salary", "skillRequirements", "toolRequirements", "engineeringCapabilities", "descriptionExcerpt"];
+      return `<dl class="field-grid">${keys.map(key => `<div><dt>${FIELD_LABELS[key]}</dt><dd>${display(data[key])}</dd></div>`).join("")}</dl>`;
+    }
+
+    function issuesTemplate(item) {
+      return `${item.issues.length ? `<div class="notice error" role="alert"><strong>阻断问题</strong><ul class="issue-list">${item.issues.map(issue => `<li>${issue.fields.map(escapeHtml).join("、")}：${escapeHtml(issue.reason)}</li>`).join("")}</ul></div>` : ""}${item.warnings.length ? `<div class="notice warning"><strong>可继续提示</strong><ul class="issue-list">${item.warnings.map(warning => `<li>${escapeHtml(warning)}</li>`).join("")}</ul></div>` : ""}`;
+    }
+
+    function changeTemplate(item, change, batch) {
+      const key = confirmationKey(item.rowNumber, change.field);
+      const confirmation = batch.confirmations[key];
+      const terminal = ["COMMITTED", "REJECTED"].includes(batch.status);
+      return `<div class="change"><h4>${FIELD_LABELS[change.field]} · ${confirmation?.confirmed || batch.status === "COMMITTED" ? "已确认" : "待核验"}</h4>
+        <div class="change-values"><div><span>原正式值</span><strong>${display(change.previousValue)}</strong></div><div><span>本次拟值</span><strong>${display(change.proposedValue)}</strong></div></div>
+        ${sourceDetails(item.publication, "核对原始出处")}
+        ${terminal ? "" : `<div class="form-row"><label for="basis-${item.rowNumber}-${change.field}">第 ${item.rowNumber} 行${FIELD_LABELS[change.field]}核验依据</label><textarea id="basis-${item.rowNumber}-${change.field}" ${confirmation?.confirmed ? "disabled" : ""}>${escapeHtml(confirmation?.basis || "")}</textarea><span class="muted">示例：核对${escapeHtml(item.publication.provenance)}，确认${FIELD_LABELS[change.field]}变更。</span></div>
+        <button type="button" data-action="confirm" data-row="${item.rowNumber}" data-field="${change.field}" aria-label="${confirmation?.confirmed ? "已确认" : "确认"}第 ${item.rowNumber} 行${FIELD_LABELS[change.field]}" ${confirmation?.confirmed || state.busy ? "disabled" : ""}>${confirmation?.confirmed ? "已确认此字段" : "确认此字段"}</button>`}
+        ${confirmation ? `<dl class="summary-list"><dt>已填核验依据</dt><dd>${escapeHtml(confirmation.basis)}</dd></dl>` : ""}
+      </div>`;
+    }
+
+    function batchRowsTemplate(batch) {
+      if (!batch.rows.length) return `<p class="empty">文件级校验未通过，没有可展示的批次行。</p>`;
+      return `<div class="row-list">${batch.rows.map(item => `<article class="row-card" aria-labelledby="row-${item.rowNumber}"><div class="row-heading"><h3 id="row-${item.rowNumber}">第 ${item.rowNumber} 行</h3><span class="status ${item.issues.length ? "error" : item.action === "SKIP" ? "warning" : ""}">${item.action ? ACTION_LABELS[item.action] : "无处理决定"}${batch.status === "REJECTED" && item.action ? "（未生效）" : ""}</span></div><div class="row-body">
+        ${issuesTemplate(item)}${rowFields(item.publication)}
+        ${item.retained?.length ? `<div class="notice"><strong>空白字段保留原值</strong><p>${item.retained.map(entry => `本次${FIELD_LABELS[entry.field]}留空，提交后仍保留“${display(entry.value)}”`).join("；")}。</p></div>` : ""}
+        ${sourceDetails(item.publication)}
+        ${item.changes.map(change => changeTemplate(item, change, batch)).join("")}
+        ${batch.status === "COMMITTED" && item.action !== "SKIP" ? `<a href="#publications" data-action="find-publication" data-row="${item.rowNumber}">查看对应招聘发布</a>` : ""}
+        ${batch.status === "COMMITTED" && item.action === "SKIP" ? `<p class="muted">该发布已在另一文件批次中生效，本行未重复写入。</p>` : ""}
+      </div></article>`).join("")}</div>`;
+    }
+
+    function batchProgress(batch) {
+      if (state.busy === "submit") return ["提交整批", "授权复核完成后查看提交结果。"];
+      if (batch.status === "REJECTED") {
+        if (batch.reason === "UNCONFIRMED") return ["整批退回", "使用“重新预览”重选样本，再补齐待核验字段。"];
+        if (batch.reason === "STALE") return ["旧预览已退回", "使用“重新预览”重选样本，再核对最新差异。"];
+        return ["校验退回", "使用“返回更正或重选文件”，修正问题后重新上传。"];
+      }
+      if (batch.lastFailure === "AUTHORIZATION_UNAVAILABLE") {
+        return ["提交权限复核失败", "授权恢复后，重新核对当前预览并提交整批。"];
+      }
+      if (state.notice?.state === "STATE-08") return ["查看原批次", "核对原批次结果及对应招聘发布。"];
+      if (batch.status === "COMMITTED") return ["查看结果", "查询已生效的招聘发布与出处。"];
+      if (batch.status === "REVIEW_REQUIRED") {
+        return ["核验字段", "核对出处并逐字段确认。仍可尝试提交，有未核验更新时整批退回。"];
+      }
+      return ["核对预览", batch.counts.warnings ? "查看可继续提示，核对行决定后提交整批。" : "核对行决定后提交整批。"];
+    }
+
+    function batchTemplate() {
+      const batch = currentBatch();
+      if (!batch) return `<main id="main"><h1 id="page-title" tabindex="-1">批次预览</h1><p class="empty">尚未选择可见批次。</p><a href="#imports">返回导入与批次</a></main>`;
+      const terminal = ["COMMITTED", "REJECTED"].includes(batch.status);
+      const counts = batch.counts;
+      const canAttemptSubmit = !terminal;
+      const [step, next] = batchProgress(batch);
+      return `<main id="main">
+        <div class="page-heading"><div><p class="spec-ref">SCR-03 · FLOW-02 / FLOW-03 / FLOW-04</p><h1 id="page-title" tabindex="-1">批次预览与结果</h1><p>在同一批次上下文核对行决定、字段差异、出处和整批结果。</p></div><a href="#imports">返回批次列表</a></div>
+        ${feedbackTemplate()}${noticeTemplate()}
+        <section class="panel" aria-labelledby="summary-heading"><div class="page-heading"><h2 id="summary-heading">批次概要</h2><span class="status ${statusClass(batch.status)}">${STATUS_LABELS[batch.status]}</span></div>
+          <dl class="summary-list"><dt>批次 ID</dt><dd>${batch.id}</dd><dt>文件</dt><dd>${escapeHtml(batch.fileName)}</dd><dt>演示用例</dt><dd>${CASES[batch.caseKey].label} · ${CASES[batch.caseKey].ac}</dd><dt>记录数</dt><dd>${batch.totalRows}</dd><dt>完成时间</dt><dd>${display(batch.completedAt)}</dd></dl>
+          <dl class="counts" aria-label="批次计数"><div><dt>${batch.status === "COMMITTED" ? "生效新增" : "拟新增"}</dt><dd>${counts.insert}</dd></div><div><dt>${batch.status === "COMMITTED" ? "生效更新" : "拟更新"}</dt><dd>${counts.update}</dd></div><div><dt>跳过</dt><dd>${counts.skip}</dd></div><div><dt>提示行</dt><dd>${counts.warnings}</dd></div><div><dt>错误行</dt><dd>${counts.errors}</dd></div></dl>
+          <p class="help" id="batch-progress"><strong>当前步骤：</strong>${step}。<strong>下一步：</strong>${next}</p>
+          ${batch.status === "REJECTED" ? `<p><strong>本批零生效。</strong> 正式数据保持本批提交前状态。</p>` : ""}
+          ${batch.lastFailure === "AUTHORIZATION_UNAVAILABLE" ? `<p><strong>本次提交失败。</strong> 当前预览仍可核对，正式数据未改变。</p>` : ""}
+          <div class="actions">
+            ${canAttemptSubmit ? `<button class="primary" type="button" data-action="submit" ${state.busy ? "disabled" : ""}>${state.busy === "submit" ? "正在模拟提交…" : "提交整批"}</button>` : ""}
+            ${batch.status === "REJECTED" ? `<button type="button" data-action="repreview">${["UNCONFIRMED", "STALE"].includes(batch.reason) ? "重新预览" : "返回更正或重选文件"}</button>` : ""}
+            <a href="#publications">查询正式招聘发布</a>
+          </div>
+          ${state.busy === "submit" ? '<p role="status">正在复核当前授权并模拟提交，请稍候。</p>' : ""}
+        </section>
+        ${batch.caseKey === "headcount" && !terminal ? `<section class="panel" aria-labelledby="external-heading"><h2 id="external-heading">AC-23 演示条件</h2><p>先完成预览核验，再模拟另一授权操作修改同一发布，随后提交当前旧预览。</p><button type="button" data-action="external-change" ${state.externalChange || state.busy ? "disabled" : ""}>${state.externalChange ? "另一操作已将人数改为 9" : "模拟另一授权操作：人数改为 9"}</button></section>` : ""}
+        <section aria-labelledby="rows-heading"><h2 id="rows-heading">批次行</h2>${batchRowsTemplate(batch)}</section>
+        <p class="footer-note">模拟提交：整批结果仅在当前浏览器会话生效。服务端幂等、真实并发和持久留存须另行验收。</p>
+      </main>`;
+    }
+
+    function publicationMatches(record) {
+      const query = state.publicationQuery.trim().toLowerCase();
+      if (!query) return true;
+      return `${record.companyName} ${record.jobTitle} ${record.sourcePublicationNumber || ""}`.toLowerCase().includes(query);
+    }
+
+    function publicationDetail(record) {
+      const reviews = record.reviews || [];
+      return `<section class="panel" aria-labelledby="publication-detail-heading"><div class="page-heading"><h2 id="publication-detail-heading" tabindex="-1">招聘发布详情 · ${record.id}</h2><button type="button" data-action="close-publication">收起详情</button></div>
+        ${rowFields(record)}${sourceDetails(record, "出处与来源")}
+        <dl class="summary-list"><dt>来源批次</dt><dd>${record.batchId ? `<a href="#batch" data-action="open-batch" data-id="${record.batchId}">${record.batchId}</a>` : "演示初始正式记录"}</dd><dt>记录版本</dt><dd>${record.version}</dd></dl>
+        <h3>核验依据</h3>${reviews.length ? reviews.map(review => `<div class="notice"><strong>第 ${review.rowNumber} 行 · ${FIELD_LABELS[review.field]}</strong><p>${display(review.previousValue)} → ${display(review.proposedValue)}</p><p>${escapeHtml(review.basis)}</p><p class="muted">来源批次 ${review.batchId}</p></div>`).join("") : `<p class="empty">该记录没有本期字段更新核验记录。</p>`}
+      </section>`;
+    }
+
+    function publicationsTemplate() {
+      const records = state.records.filter(publicationMatches);
+      const selected = state.records.find(record => record.id === state.selectedPublicationId);
+      return `<main id="main">
+        <div class="page-heading"><div><p class="spec-ref">SCR-04 · FLOW-04</p><h1 id="page-title" tabindex="-1">招聘发布与出处</h1><p>核对实际生效字段、未知值、来源渠道、取得时间和出处。</p></div><a href="#imports">返回导入与批次</a></div>
+        ${feedbackTemplate()}
+        <section class="panel" aria-labelledby="query-heading"><h2 id="query-heading">查询获准记录</h2><form data-form="query" method="post"><div class="form-row"><label for="publication-query">企业、岗位或发布编号</label><input id="publication-query" name="query" type="search" value="${escapeHtml(state.publicationQuery)}" placeholder="输入合成数据关键词"></div><button type="submit">查询</button></form></section>
+        ${records.length ? `<p role="status">共 ${records.length} 条当前可见记录。</p><div class="table-wrap" role="region" aria-label="获准招聘发布列表" tabindex="0"><table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">记录</th><th role="columnheader" scope="col">企业 / 岗位</th><th role="columnheader" scope="col">招聘人数</th><th role="columnheader" scope="col">原始发布日期</th><th role="columnheader" scope="col">来源渠道</th><th role="columnheader" scope="col">操作</th></tr></thead><tbody role="rowgroup">${records.map(record => `<tr role="row"><th role="rowheader" scope="row">${record.id}</th><td role="cell" data-label="企业 / 岗位">${display(record.companyName)}<br>${display(record.jobTitle)}</td><td role="cell" data-label="招聘人数">${display(record.headcount)}</td><td role="cell" data-label="原始发布日期">${display(record.publishedOn)}</td><td role="cell" data-label="来源渠道">${display(record.sourceChannel)}</td><td role="cell" data-label="操作"><button class="link-button" type="button" data-action="publication" data-id="${record.id}">查看字段与出处</button></td></tr>`).join("")}</tbody></table></div>` : `<p class="empty" role="status">当前查询没有可见招聘发布。</p>`}
+        ${selected ? publicationDetail(selected) : ""}
+        <p class="footer-note">展示侧仅含获准必要字段、来源标识、出处和脱敏岗位片段。未持久留存需通过正式系统独立取证。</p>
+      </main>`;
+    }
+
+    function render() {
+      if (state.routeRequest) {
+        app.className = "";
+        app.innerHTML = '<main id="main"><p role="status">正在核对当前授权。</p></main>';
+        return;
+      }
+      const requested = currentRoute();
+      const authorized = state.session?.expiresAt > Date.now() && hasSampleAccess(state.session.view, state.scopeId);
+      const route = authorized && Object.hasOwn(ROUTE_ACTIONS, requested) ? requested : "login";
+      document.title = `${{ login: "登录", imports: "导入与批次", batch: "批次预览与结果", publications: "招聘发布与出处" }[route]} · 人工导入原型`;
+      const content = route === "login" ? loginTemplate() : route === "imports" ? importsTemplate() : route === "batch" ? batchTemplate() : publicationsTemplate();
+      app.className = route === "login" ? "login-app" : "business-app";
+      app.innerHTML = route === "login" ? content : headerTemplate(route) + topbarTemplate(route) + content;
+    }
+
+    function focusPage() {
+      render();
+      document.getElementById("page-title")?.focus();
+    }
+
+    // A protected hash route is rendered only after the current session has been checked.
+    async function openRoute() {
+      if (state.operation) {
+        state.operation = null;
+        state.busy = "";
+      }
+      const route = currentRoute();
+      if (route === "login") {
+        state.routeRequest = null;
+        focusPage();
+        return;
+      }
+      if (!state.session) {
+        state.routeRequest = null;
+        history.replaceState(null, "", "#login");
+        focusPage();
+        return;
+      }
+      if (!Object.hasOwn(ROUTE_ACTIONS, route)) {
+        navigate(state.scopeId ? "imports" : "login");
+        return;
+      }
+      const request = { session: state.session };
+      state.routeRequest = request;
+      render();
+      const decision = await checkPermission(request.session, state.scopeId);
+      if (state.routeRequest !== request || state.session !== request.session || currentRoute() !== route) return;
+      state.routeRequest = null;
+      if (decision.view) state.session.view = decision.view;
+      if (decision.result !== "allowed") {
+        rejectPermission(ROUTE_ACTIONS[route], decision, true);
+        return;
+      }
+      if (route === "batch" && !currentBatch()) navigate("imports");
+      else focusPage();
+    }
+
+    function navigate(route) {
+      if (currentRoute() === route) openRoute();
+      else location.hash = route;
+    }
+
+    app.addEventListener("submit", event => {
+      const form = event.target;
+      const kind = form.dataset.form;
+      if (!kind) return;
+      event.preventDefault();
+      if (kind === "login") {
+        signIn(form);
+        return;
+      }
+      const values = new FormData(form);
+      if (kind === "scope") {
+        const scopeId = values.get("scopeId");
+        runAuthorized("query", () => { state.scopeId = scopeId; navigate("imports"); }, { scopeId });
+      }
+      if (kind === "permission-check") {
+        const action = values.get("action");
+        if (!Object.hasOwn(ACTION_PERMISSIONS, action)) return;
+        const filename = values.get("sample")?.name;
+        runAuthorized(action, () => {
+          state.feedback = ["valid.xlsx", "valid.csv"].includes(filename)
+            ? { type: "success", title: "权限复核通过", text: "可进入授权范围执行对应操作。" }
+            : { type: "error", title: "请选择登记的验收样本", text: "使用 valid.xlsx 或 valid.csv 进行验收。" };
+          render();
+          focusNotice();
+        }, { scopeId: SAMPLE_SCOPE_ID });
+      }
+      if (kind === "query") {
+        const query = String(values.get("query") ?? "");
+        runAuthorized("query", () => {
+          state.publicationQuery = query;
+          state.selectedPublicationId = null;
+          render();
+          document.getElementById("publication-query")?.focus();
+        });
+      }
+    });
+
+    app.addEventListener("click", event => {
+      const target = event.target.closest("[data-action]");
+      if (!target) return;
+      const action = target.dataset.action;
+      if (action === "logout" || action === "reset") signOut();
+      if (action === "upload") runAuthorized("upload", upload, { showProgress: true });
+      if (action === "submit") runAuthorized("submit", submitBatch, { showProgress: true });
+      if (action === "repreview") runAuthorized("preview", reselectSample);
+      if (action === "external-change") runAuthorized("submit", simulateExternalChange);
+      if (action === "confirm") runAuthorized("review", () => confirmChange(Number(target.dataset.row), target.dataset.field));
+      if (action === "open-batch") {
+        event.preventDefault();
+        runAuthorized("preview", () => {
+          state.currentBatchId = target.dataset.id;
+          state.notice = null;
+          navigate("batch");
+        });
+      }
+      if (action === "publication") {
+        runAuthorized("query", () => {
+          state.selectedPublicationId = target.dataset.id;
+          render();
+          document.getElementById("publication-detail-heading")?.focus();
+        });
+      }
+      if (action === "close-publication") {
+        const id = state.selectedPublicationId;
+        state.selectedPublicationId = null;
+        render();
+        document.querySelector(`[data-action="publication"][data-id="${id}"]`)?.focus();
+      }
+      if (action === "find-publication") {
+        event.preventDefault();
+        runAuthorized("query", () => {
+          const batch = currentBatch();
+          const item = batch?.rows.find(candidate => candidate.rowNumber === Number(target.dataset.row));
+          if (!item) return;
+          const record = item.action === "UPDATE" ? state.records.find(candidate => candidate.id === item.publicationId) : state.records.find(candidate => candidate.batchId === batch.id && candidate.sourcePublicationNumber === item.publication.sourcePublicationNumber && candidate.originalUrl === item.publication.originalUrl);
+          state.selectedPublicationId = record?.id || null;
+          navigate("publications");
+        });
+      }
+    });
+
+    app.addEventListener("change", event => {
+      const target = event.target.closest("[data-change]");
+      if (!target || state.busy) return;
+      const action = target.dataset.change;
+      if (action === "file") {
+        state.localFile = target.files?.[0] || null;
+        return;
+      }
+      if (action === "case") resetCase(target.value);
+      if (action === "format") {
+        resetCase(state.caseKey);
+        state.format = target.value;
+      }
+      render();
+      if (action === "case") document.getElementById("case").focus();
+      if (action === "format") document.querySelector('input[name="format"]:checked').focus();
+    });
+
+    document.querySelector(".skip-link").addEventListener("click", event => {
+      event.preventDefault();
+      document.getElementById("page-title")?.focus();
+    });
+
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape" && event.target.closest("details")) {
+        const details = event.target.closest("details");
+        details.open = false;
+        details.querySelector("summary")?.focus();
+      }
+    });
+
+    window.addEventListener("hashchange", openRoute);
+    window.addEventListener("pageshow", event => { if (event.persisted) openRoute(); });
+    resetCase();
+    openRoute();
+  </script>
+</body>
+</html>
