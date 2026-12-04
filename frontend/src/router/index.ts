@@ -40,6 +40,15 @@ export function createAppRouter(pinia: Pinia, history: RouterHistory = createWeb
         path: `${scopePath}/recruitment-publications`, name: 'recruitment-publications',
         component: () => import('../pages/PublicationsPage.vue'), meta: { requiresSession: true },
       },
+      {
+        path: `/prototype/manual-import${scopePath}`,
+        component: () => import('../pages/manual-import/ManualImportLayout.vue'), meta: { requiresSession: true },
+        children: [
+          { path: 'imports', name: 'manual-import-batches', component: () => import('../pages/manual-import/BatchesPage.vue') },
+          { path: 'imports/:batchId(\\d+)', name: 'manual-import-batch', component: () => import('../pages/manual-import/BatchPage.vue') },
+          { path: 'recruitment-publications', name: 'manual-import-publications', component: () => import('../pages/manual-import/PublicationsPage.vue') },
+        ],
+      },
       { path: '/:pathMatch(.*)*', redirect: { name: 'login' } },
     ],
   })
