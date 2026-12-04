@@ -689,85 +689,170 @@ pnpm --dir frontend exec playwright test tests/e2e/manual-import.spec.ts
 
 ## Phase 6 · M3 · 并发、权限变更与故障验证
 
-- [ ] T089 [REQ-02] [AC-23] [ARCH-03] [Phase 6] [Size: M] **红灯** 编写提交时快照过期的失败测试。以真实 MySQL 双连接和同步点改变已命中发布、使原未命中标识命中、改变身份关联或候选集合；另测无关变化及单纯旧页面。
+- [x] T089 [REQ-02] [AC-23] [ARCH-03] [Phase 6] [Size: M] **红灯** 编写提交时快照过期的失败测试。以真实 MySQL 双连接和同步点改变已命中发布、使原未命中标识命中、改变身份关联或候选集合；另测无关变化及单纯旧页面。
   - 依赖：T088。主要文件：`backend/data-service/src/test/java/com/yt/data/service/PreviewStaleTest.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=PreviewStaleTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-23；`plan.md` §2 事务与并发、§5 当前验收逐项映射。
 
-- [ ] T090 [REQ-02] [AC-23] [ARCH-03] [Phase 6] [Size: M] **绿灯** 在提交范围锁内重查版本、候选集合及命中/未命中结果，快照变化时持久化退回，在事务完成后对外反馈。
+- [x] T090 [REQ-02] [AC-23] [ARCH-03] [Phase 6] [Size: M] **绿灯** 在提交范围锁内重查版本、候选集合及命中/未命中结果，快照变化时持久化退回，在事务完成后对外反馈。
   - 依赖：T089。主要文件：`backend/data-service/src/main/java/com/yt/data/service/ImportSubmitService.java`、`backend/data-service/src/main/java/com/yt/data/mapper/PublicationIdentityMapper.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=PreviewStaleTest test`。完成判据：真实变化返回 409 PREVIEW_STALE，既有并发结果保留；旧 revision 仅触发可刷新的 BATCH_REVISION_CONFLICT。来源：`spec.md` AC-23；`plan.md` §2 事务与并发、§5 当前验收逐项映射。
 
-- [ ] T091 [REQ-01] [REQ-02] [AC-23] [AC-25] [ARCH-06] [Phase 6] [Size: S] **红灯** 编写提交冲突的 HTTP 契约的失败测试。通过 submit 提交旧修订与真实过期预览，验证两个 409 的 code、requestId、可见 batchId，并在事务结束后 GET 批次。
+- [x] T091 [REQ-01] [REQ-02] [AC-23] [AC-25] [ARCH-06] [Phase 6] [Size: S] **红灯** 编写提交冲突的 HTTP 契约的失败测试。通过 submit 提交旧修订与真实过期预览，验证两个 409 的 code、requestId、可见 batchId，并在事务结束后 GET 批次。
   - 依赖：T090。主要文件：`backend/data-service/src/test/java/com/yt/data/controller/PreviewConflictControllerTest.java`、`tests/fixtures/contracts/preview-stale.json`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=PreviewConflictControllerTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-23、AC-25；`plan.md` §3 REST 路由、核心 DTO 与错误语义。
 
-- [ ] T092 [REQ-01] [REQ-02] [AC-23] [AC-25] [ARCH-06] [Phase 6] [Size: M] **绿灯** 映射 PREVIEW_STALE 与 BATCH_REVISION_CONFLICT，并按获准范围返回刷新或重新预览所需的信息。
+- [x] T092 [REQ-01] [REQ-02] [AC-23] [AC-25] [ARCH-06] [Phase 6] [Size: M] **绿灯** 映射 PREVIEW_STALE 与 BATCH_REVISION_CONFLICT，并按获准范围返回刷新或重新预览所需的信息。
   - 依赖：T091。主要文件：`backend/data-service/src/main/java/com/yt/data/controller/ImportWriteController.java`、`backend/data-service/src/main/java/com/yt/data/controller/ApiExceptionHandler.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=PreviewConflictControllerTest test`。完成判据：真实过期可查询 REJECTED，旧页面可刷新原批次，未授权调用无法取得批次标识。来源：`spec.md` AC-23、AC-25；`plan.md` §3 REST 路由、核心 DTO 与错误语义。
 
-- [ ] T093 [REQ-02] [AC-23] [ARCH-06] [ARCH-07] [Phase 6] [Size: S] **红灯** 编写区分两类 409 的页面操作的失败测试。用同一 HTTP 状态、不同 code 模拟已退回的过期预览与仍可核对的旧页面，断言可执行的后续操作。 Mock 读取共享的 preview-stale.json。
+### T089–T092 验证证据
+
+按本次排期暂缓 Phase 5（含 T088），独立执行 Phase 6 的后端验收。使用实际 JDK `1.8.0_514`、Maven Wrapper `3.9.16` 和专用 MySQL `8.4.13`（InnoDB），装载已有迁移及合成范围。两个红绿灯测试文件分别保持一致。
+
+| 检查 | 红灯实测 | 绿灯实测 |
+| --- | --- | --- |
+| T089–T090 `PreviewStaleTest` | 8 项中 6 项断言失败。3 种相关变化返回冲突后批次仍为 `READY`，单个标识新增命中同一发布、候选集合变化和旧版空快照仍能提交。 | 8 项通过。相关变化或无法复查的旧版空快照均整批退回，已生效数据保留。无关变化仍可提交，旧修订号可刷新继续核对。 |
+| T091–T092 `PreviewConflictControllerTest` | 4 项中 2 项断言失败。真实过期返回通用 `CONFLICT`，旧修订冲突缺少可见批次 ID。 | 4 项通过。两个 409 与共享样例一致，保留请求 ID 与可见批次 ID。过期结果可查询，403 和 404 均保护批次标识与存在性。 |
+
+两组红灯均为 0 项执行错误、0 项跳过。数据服务 `clean verify` 共 207 项通过，网关 `GatewayErrorTest` 9 项通过，前端 HTTP Client 与导入 Service 回归共 37 项通过，前端类型检查通过。
+
+- [x] T093 [REQ-02] [AC-23] [ARCH-06] [ARCH-07] [Phase 6] [Size: S] **红灯** 编写区分两类 409 的页面操作的失败测试。用同一 HTTP 状态、不同 code 模拟已退回的过期预览与仍可核对的旧页面，断言可执行的后续操作。 Mock 读取共享的 preview-stale.json。
   - 依赖：T092。主要文件：`frontend/src/pages/PreviewConflict.test.ts`。
   - 验证：执行 `pnpm --dir frontend exec vitest run src/pages/PreviewConflict.test.ts`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-23；`plan.md` §3 核心 DTO 与错误语义、页面与状态。
 
-- [ ] T094 [REQ-02] [AC-23] [ARCH-06] [ARCH-07] [Phase 6] [Size: M] **绿灯** 接入过期预览的重新上传引导和客户端修订冲突的刷新操作，清理与旧预览绑定的编辑状态。
+- [x] T094 [REQ-02] [AC-23] [ARCH-06] [ARCH-07] [Phase 6] [Size: M] **绿灯** 接入过期预览的重新上传引导和客户端修订冲突的刷新操作，清理与旧预览绑定的编辑状态。
   - 依赖：T093。主要文件：`frontend/src/stores/imports.ts`、`frontend/src/pages/ImportBatchPage.vue`。
   - 验证：执行 `pnpm --dir frontend exec vitest run src/pages/PreviewConflict.test.ts`。完成判据：旧预览引导新批次，旧页面刷新同一批次；均不自动重放提交。来源：`spec.md` AC-23；`plan.md` §3 核心 DTO 与错误语义、页面与状态。
 
-- [ ] T095 [REQ-02] [AC-19] [AC-23] [ARCH-03] [Phase 6] [Size: M] **集成验证** 验证同一范围下两连接并行提交相同文件、同批重试及成功响应丢失后重试；控制两事务到达范围锁的先后。
+### T093–T094 验证证据
+
+使用 Node `24.22.3` 和项目锁定的 pnpm `12.22.0`。红绿灯使用相同的 `PreviewConflict.test.ts` 和共享的 `preview-stale.json`。
+
+| 检查 | 红灯实测 | 绿灯实测 |
+| --- | --- | --- |
+| AC-23 两类 409 的页面操作 | 3 项中 2 项断言失败。过期预览缺少重新上传入口，其他 409 仍显示修订冲突的刷新操作。旧修订号刷新用例通过。 | 3 项通过。过期预览显示可见的退回结果，可重新上传并进入新批次。旧修订号刷新当前批次和行数据，再次显式提交使用最新修订号。两条路径均不自动重放提交。其他 409 保留错误提示和请求标识。 |
+
+前端全量单测 10 个文件共 136 项通过，类型检查、生产构建和 `git diff --check` 通过。
+
+- [x] T095 [REQ-02] [AC-19] [AC-23] [ARCH-03] [Phase 6] [Size: M] **集成验证** 验证同一范围下两连接并行提交相同文件、同批重试及成功响应丢失后重试；控制两事务到达范围锁的先后。
   - 依赖：T090。主要文件：`backend/data-service/src/test/java/com/yt/data/service/ConcurrentImportTest.java`。
   - 验证：在真实 MySQL 运行 ConcurrentImportTest，比较成功键、来源、发布、批次 ID 及受理次数。完成判据：每种时序只有一次正式生效，获准重试取得原结果；已提交记录无重复来源写入。来源：`spec.md` AC-19、AC-23；`plan.md` §2 事务与并发、§5 当前验收逐项映射。
 
-- [ ] T096 [REQ-02] [AC-19] [AC-21] [AC-23] [ARCH-03] [Phase 6] [Size: M] **集成验证** 注入部分正式写入后的数据库异常，以及仅回滚失败语句的锁等待超时和死锁，随后以同批次重试。
+- [x] T096 [REQ-02] [AC-19] [AC-21] [AC-23] [ARCH-03] [Phase 6] [Size: M] **集成验证** 注入部分正式写入后的数据库异常，以及仅回滚失败语句的锁等待超时和死锁，随后以同批次重试。
   - 依赖：T095。主要文件：`backend/data-service/src/test/java/com/yt/data/service/ImportTransactionRollbackTest.java`。
   - 验证：在真实 MySQL 运行 ImportTransactionRollbackTest，对比故障前后两库中本次操作涉及的数据；解除故障后重试。完成判据：意外故障显式失败；本次正式发布、来源、标识、提交核验结果、成功键和批次终态整笔回滚，重试仅生效一次。来源：`spec.md` AC-19、AC-21、AC-23；`plan.md` §2 事务与并发、§5 事务故障注入（INV-07）。
 
-- [ ] T097 [REQ-01] [REQ-02] [AC-24] [AC-25] [ARCH-04] [Phase 6] [Size: M] **集成验证** 验证上传、预览、核验、提交、批次和发布查询的实时权限；在预览后撤账号/角色/范围或单独撤来源用途，模拟权限服务断连与超时。 通过受控测试写入口按与提交相同的锁协议修改来源用途。
+- [x] T097 [REQ-01] [REQ-02] [AC-24] [AC-25] [ARCH-04] [Phase 6] [Size: M] **集成验证** 验证上传、预览、核验、提交、批次和发布查询的实时权限；在预览后撤账号/角色/范围或单独撤来源用途，模拟权限服务断连与超时。 通过受控测试写入口按与提交相同的锁协议修改来源用途。
   - 依赖：T088。主要文件：`backend/data-service/src/test/java/com/yt/data/security/RevokedPermissionTest.java`。
   - 验证：用两会话及真实两库运行 RevokedPermissionTest，在锁内最终权限检查前后分别设置同步点，并让授权来源撤销与提交竞争同一范围锁；检查状态码、分页总数和正式库快照。完成判据：准入前撤权阻断写入，之后撤用户授权按 B2 合成口径处理；来源撤销与写入按范围锁排序；依赖故障为 503 并回滚，受限对象无披露。来源：`spec.md` AC-24、AC-25；`plan.md` §2 事务与并发、§4 身份与服务信任、§5 当前验收逐项映射。
 
-- [ ] T098 [REQ-02] [AC-18] [AC-24] [ARCH-02] [Phase 6] [Size: S] **红灯** 编写有界解析与文件处理失败的失败测试。使用合成环境的小配额覆盖上传体积、解压、行数、并发上限和正常文件；验证解析 I/O 故障与内容错误可区分。
+### T095–T097 验证证据
+
+使用 JDK `1.8.0_514`、Maven Wrapper `3.9.16`、专用 MySQL `8.4.13` 的 `user_db` 与 `data_db`。T097 沿用 Phase 5 暂缓的排期，经 MockMvc 的数据服务安全链、真实 mTLS 授权接口和两个真实签名会话独立验证后端。
+
+| 检查 | 实测结果 |
+| --- | --- |
+| T095 `ConcurrentImportTest` | 4 项通过。控制两条连接的范围锁取得顺序，分别验证两个预览的提交顺序及同批并行重试。每种时序恰有一个批次生效，只留下一个成功键、一条发布及一条来源证据。模拟调用方丢弃成功回执后，同批重试和同文件重传均返回原批次。 |
+| T096 `ImportTransactionRollbackTest` | 3 项通过。事务内已写出发布、来源、标识、成功键及批次终态后，分别触发 MySQL 1062、1205、1213。锁等待超时场景确认 `innodb_rollback_on_timeout=0`。回滚后数据服务八张相关表和用户服务的对应授权与故障前一致，同批重试只生效一次。 |
+| T097 `RevokedPermissionTest` | 9 项通过。准入前撤销账号、角色或范围分别返回 401、403、403。上传后、预览准入前撤权阻断预览。按 B2 合成口径，准入后的用户撤权影响后续请求。来源用途撤销与提交按范围锁排序，撤销展示后分页总数为零、详情返回 404。连接断开与超时均返回 503，正式数据保持原样，依赖恢复后可提交。 |
+
+复跑时使用已迁移的独立双库和合成范围，设置 `DATA_DB_TEST_URL`、`DATA_DB_TEST_PASSWORD`、`USER_DB_TEST_URL`、`USER_DB_TEST_PASSWORD`。T097 另外通过 `REVOCATION_TEST_USER_URL` 指定用户服务公开入口，按 T015、T019 配置内部 mTLS 和 JWT 公钥。
+
+```bash
+./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=ConcurrentImportTest,ImportTransactionRollbackTest,RevokedPermissionTest test
+./backend/mvnw -f backend/pom.xml -pl data-service clean verify
+./backend/mvnw -f backend/pom.xml -pl user-service verify
+```
+
+数据服务全量 223 项、用户服务全量 74 项通过，均为 0 项失败、0 项执行错误、0 项跳过。
+
+- [x] T098 [REQ-02] [AC-18] [AC-24] [ARCH-02] [Phase 6] [Size: S] **红灯** 编写有界解析与文件处理失败的失败测试。使用合成环境的小配额覆盖上传体积、解压、行数、并发上限和正常文件；验证解析 I/O 故障与内容错误可区分。
   - 依赖：T088。主要文件：`backend/data-service/src/test/java/com/yt/data/parse/UploadLimitsTest.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=UploadLimitsTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-18、AC-24；`plan.md` §4 数据保护、§5 当前验收逐项映射。
 
-- [ ] T099 [REQ-02] [AC-18] [AC-24] [ARCH-02] [Phase 6] [Size: M] **绿灯** 对解析资源设置合成环境可验证的边界；超处理上限走 413，业务内容问题走 422，意外故障保留诊断。
+- [x] T099 [REQ-02] [AC-18] [AC-24] [ARCH-02] [Phase 6] [Size: M] **绿灯** 对解析资源设置合成环境可验证的边界；超处理上限走 413，业务内容问题走 422，意外故障保留诊断。
   - 依赖：T098。主要文件：`backend/data-service/src/main/java/com/yt/data/parse/UploadLimits.java`、`backend/data-service/src/main/java/com/yt/data/service/ImportPreviewService.java`、`backend/data-service/src/main/resources/application.yml`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=UploadLimitsTest test`。完成判据：达到上限时停止处理且零正式写入；合成测试值可配置，不作为生产容量承诺。来源：`spec.md` AC-18、AC-24；`plan.md` §4 数据保护、§5 当前验收逐项映射。
 
-- [ ] T100 [REQ-02] [AC-24] [ARCH-02] [Phase 6] [Size: M] **红灯** 编写上传链路暂存清理的失败测试。通过 Nginx、网关和 multipart 入口上传可定位的合成标记，观察正常、超限和中断后的磁盘、暂存卷和日志。
+- [x] T100 [REQ-02] [AC-24] [ARCH-02] [Phase 6] [Size: M] **红灯** 编写上传链路暂存清理的失败测试。通过 Nginx、网关和 multipart 入口上传可定位的合成标记，观察正常、超限和中断后的磁盘、暂存卷和日志。
   - 依赖：T099。主要文件：`backend/data-service/src/test/java/com/yt/data/parse/UploadRetentionTest.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=UploadRetentionTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-24；`plan.md` §4 数据保护、§5 当前验收逐项映射。
 
-- [ ] T101 [REQ-02] [AC-24] [ARCH-02] [Phase 6] [Size: M] **绿灯** 配置上传流转发和限额，限制代理缓冲；Servlet 需要暂存时使用有配额的内存卷，结束或中断时清理。
+- [x] T101 [REQ-02] [AC-24] [ARCH-02] [Phase 6] [Size: M] **绿灯** 配置上传流转发和限额，限制代理缓冲；Servlet 需要暂存时使用有配额的内存卷，结束或中断时清理。
   - 依赖：T100。主要文件：`deploy/nginx/nginx.conf`、`deploy/compose.yaml`、`backend/gateway-service/src/main/resources/application.yml`、`backend/data-service/src/main/resources/application.yml`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=UploadRetentionTest test`。完成判据：原文件及合成联系信息未落持久盘，暂存卷处理后清空；网关和代理日志无请求体。来源：`spec.md` AC-24；`plan.md` §4 数据保护、§5 当前验收逐项映射。
 
-- [ ] T102 [REQ-01] [REQ-02] [AC-24] [AC-25] [ARCH-02] [Phase 6] [Size: M] **集成验证** 验证包含许可技能与超范围联系信息的双格式样本，贯穿上传、错误、差异、核验、提交和查询，比较“可留存”与“可展示”的投影。
+- [x] T102 [REQ-01] [REQ-02] [AC-24] [AC-25] [ARCH-02] [Phase 6] [Size: M] **集成验证** 验证包含许可技能与超范围联系信息的双格式样本，贯穿上传、错误、差异、核验、提交和查询，比较“可留存”与“可展示”的投影。
   - 依赖：T101、T097。主要文件：`backend/data-service/src/test/java/com/yt/data/service/ImportPrivacyTest.java`、`tests/fixtures/imports/privacy.xlsx`、`tests/fixtures/imports/privacy.csv`。
   - 验证：运行 ImportPrivacyTest，检查正式表、预览、批次、来源、核验、错误、日志、临时目录及 API 响应。完成判据：合成联系标记在持久介质和输出中均无命中；许可技能、来源和脱敏片段可核对，缺少必要差异查看权时拒绝核验及提交。来源：`spec.md` AC-24、AC-25；`plan.md` §4 数据保护、§5 当前验收逐项映射。
 
-- [ ] T103 [REQ-01] [AC-25] [ARCH-08] [Phase 6] [Size: M] **红灯** 编写限流与 Redis 故障的失败测试。用独立 Redis 和 WebTestClient 按可信代理来源测试登录、按已验证用户测试保护路由，覆盖限额与 Redis 不可用。
+### T098–T102 验证证据
+
+使用 JDK `1.8.0_514`、Maven Wrapper `3.9.16` 和专用 MySQL `8.4.13`。上传链路及隐私验收从独立 Compose 环境的 HTTPS Nginx 入口进入，经过实际网关和 Servlet multipart 处理。Phase 5 按本次排期暂缓。
+
+| 检查 | 红灯实测 | 验证结果 |
+| --- | --- | --- |
+| T098–T099 `UploadLimitsTest` | 首轮 10 项中 5 项断言失败。超行数、解压量及并发的请求仍创建预览，无效 Excel 返回 500。补充的非 UTF-8 CSV 和截断 Excel 也先观察到 500。 | 12 项通过。超限返回 413 且不创建批次，文件内容问题返回可查询的 422，意外读取故障返回带请求标识的 500。 |
+| T100–T101 `UploadRetentionTest` | 3 项中 2 项断言失败。超过合成入口上限的请求收到 `100 Continue`，Nginx 缺少专用限额内存卷。 | 3 项通过。入口可在读取超限请求体前拒绝，Servlet 文件超限返回 413。正常、超限及中断后暂存清空，观察到中断前的文件写在限额内存卷中。服务日志和候选暂存路径均未发现合成标记。 |
+| T102 `ImportPrivacyTest` | 集成验收。 | CSV 和 Excel 均通过。合成联系标记未在相关数据库记录、API、暂存和日志中检出。仅获准留存的薪资保留在库中，技能、来源和脱敏片段可查询。撤去招聘人数展示权后，核验与提交返回 403，数据库快照一致。 |
+
+合成默认配额为请求 2 MiB、文件 1 MiB、Excel 解压总量 16 MiB、每文件 10,000 个数据行、每个数据服务实例 4 个并发解析。Nginx 与数据服务各使用 64 MiB 限额内存卷。生产容量和留存口径仍按 B4 确认。
+
+复跑 `UploadLimitsTest` 使用配置了 `DATA_DB_TEST_URL`、`DATA_DB_TEST_PASSWORD` 的专用数据库。执行 `UploadRetentionTest` 和 `ImportPrivacyTest` 时先启用已迁移的独立 Compose 项目和合成分析员，并提供 `USER_DB_TEST_URL`、`USER_DB_TEST_PASSWORD`、`UPLOAD_CHAIN_TEST_URL`、`UPLOAD_CHAIN_TEST_CERTIFICATE`、`UPLOAD_CHAIN_TEST_USERNAME`、`UPLOAD_CHAIN_TEST_PASSWORD`、`UPLOAD_CHAIN_TEST_PROJECT`、`UPLOAD_CHAIN_TEST_COMPOSE_ENV`。使用 Compose 覆盖文件时，通过 `UPLOAD_CHAIN_TEST_COMPOSE_OVERRIDE` 提供路径。
+
+数据服务全量 240 项、网关路由和错误回归 39 项、前端 HTTP Client 和导入 Service 回归 37 项均通过。数据服务全量为 0 项失败、0 项执行错误、0 项跳过。Compose 配置检查、Nginx `nginx -t` 和 `git diff --check` 均通过。
+
+- [x] T103 [REQ-01] [AC-25] [ARCH-08] [Phase 6] [Size: M] **红灯** 编写限流与 Redis 故障的失败测试。用独立 Redis 和 WebTestClient 按可信代理来源测试登录、按已验证用户测试保护路由，覆盖限额与 Redis 不可用。
   - 依赖：T088。主要文件：`backend/gateway-service/src/test/java/com/yt/gateway/security/GatewayRateLimitTest.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl gateway-service -Dtest=GatewayRateLimitTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-25；`plan.md` §4 网关限流、§5 分层测试策略。
 
-- [ ] T104 [REQ-01] [AC-25] [ARCH-08] [Phase 6] [Size: M] **绿灯** 扩展 Gateway RateLimiter，区分令牌桶拒绝与依赖错误，复用统一错误体。
+- [x] T104 [REQ-01] [AC-25] [ARCH-08] [Phase 6] [Size: M] **绿灯** 扩展 Gateway RateLimiter，区分令牌桶拒绝与依赖错误，复用统一错误体。
   - 依赖：T103。主要文件：`backend/gateway-service/src/main/java/com/yt/gateway/security/GatewayRateLimiter.java`、`backend/gateway-service/src/main/java/com/yt/gateway/config/PublicRoutes.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl gateway-service -Dtest=GatewayRateLimitTest test`。完成判据：正常请求可转发，触发限额为 429，Redis 故障为 503，两者均回传 requestId。来源：`spec.md` AC-25；`plan.md` §4 网关限流、§5 分层测试策略。
 
-- [ ] T105 [REQ-01] [REQ-02] [AC-24] [AC-25] [ARCH-09] [Phase 6] [Size: M] **红灯** 编写跨服务请求标识与最小日志的失败测试。使同一请求贯穿网关、数据服务和内部授权查询，分别捕获成功与拒绝日志；查验合成凭据、JWT、文件及依据标记。
+### T103–T104 验证证据
+
+按本次排期暂缓 Phase 5。使用 JDK `1.8.0_514`、Maven Wrapper `3.9.16` 和独立 Redis `7.4.11`，通过 WebTestClient 经过实际网关路由和认证链。全量回归另使用独立 Nacos `2.5.5` 和 MySQL `8.4.13`。
+
+| 检查 | 红灯实测 | 绿灯实测 |
+| --- | --- | --- |
+| 登录来源与受保护用户 | 4 项应返回 429 的请求均被转发并返回 200。 | 可信 Nginx 对端提供的单个有效 IP 可分别限流。非可信、缺失或无效转发来源时使用实际连接对端。受保护接口按已验证的 JWT 主体共享同一限额。耗尽后返回带请求标识的 429，未转发至下游。 |
+| Redis 故障与恢复 | 在 Redis 命令暂停窗口内，预期 503 的请求仍被转发并返回 200。 | 登录及受保护接口均返回带请求标识的 503，未转发至下游。Redis 恢复后可继续转发。 |
+
+用空的专用 Redis 复跑，设置 `RATE_LIMIT_TEST_REDIS_PORT` 和 `RATE_LIMIT_TEST_REDIS_PASSWORD`，执行 `./backend/mvnw -f backend/pom.xml -pl gateway-service -Dtest=GatewayRateLimitTest test`。同样的 5 项行为断言先全部失败，再全部通过。限流测试的发现替身限制在专用测试 profile。
+
+合成默认配额为登录每秒补充 1 个令牌、桶容量 5，受保护接口每秒补充 10 个、桶容量 20，每次请求消耗 1 个。Compose 以 Nginx 服务名解析可信代理对端，生产配额仍按 B4 确认。
+
+网关 `clean verify` 共 51 项通过，含 7 项真实 Nacos 发现回归，0 项失败、0 项执行错误、0 项跳过。前端 HTTP Client 21 项通过。Compose 配置检查及 `git diff --check` 通过。
+
+- [x] T105 [REQ-01] [REQ-02] [AC-24] [AC-25] [ARCH-09] [Phase 6] [Size: M] **红灯** 编写跨服务请求标识与最小日志的失败测试。使同一请求贯穿网关、数据服务和内部授权查询，分别捕获成功与拒绝日志；查验合成凭据、JWT、文件及依据标记。
   - 依赖：T088。主要文件：`backend/data-service/src/test/java/com/yt/data/security/ImportRequestTraceTest.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=ImportRequestTraceTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-24、AC-25；`plan.md` §4 可观测性、身份与服务信任。
 
-- [ ] T106 [REQ-01] [REQ-02] [AC-24] [AC-25] [ARCH-09] [Phase 6] [Size: M] **绿灯** 传播网关 requestId，以 SLF4J/Logback 记录服务名、结果、适用的批次 ID、行数和分段耗时。
+- [x] T106 [REQ-01] [REQ-02] [AC-24] [AC-25] [ARCH-09] [Phase 6] [Size: M] **绿灯** 传播网关 requestId，以 SLF4J/Logback 记录服务名、结果、适用的批次 ID、行数和分段耗时。
   - 依赖：T105。主要文件：`backend/data-service/src/main/java/com/yt/data/security/AuthorizationClient.java`、`backend/data-service/src/main/java/com/yt/data/config/ImportRequestLog.java`、`backend/user-service/src/main/java/com/yt/user/config/AuthorizationRequestLog.java`、`backend/gateway-service/src/main/java/com/yt/gateway/web/RequestIdFilter.java`、`backend/user-service/src/main/resources/application.yml`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl data-service -Dtest=ImportRequestTraceTest test`。完成判据：三服务可用同一标识关联，适用的字段齐全；日志不含敏感标记。来源：`spec.md` AC-24、AC-25；`plan.md` §4 可观测性、身份与服务信任。
 
-- [ ] T107 [REQ-01] [REQ-02] [AC-02] [AC-25] [ARCH-08] [ARCH-09] [Phase 6] [Size: M] **红灯** 编写内网存活和就绪探针的失败测试。检查三服务健康端点；断开各自关键依赖再恢复，分别检查进程存活、就绪和公开路由。
+- [x] T107 [REQ-01] [REQ-02] [AC-02] [AC-25] [ARCH-08] [ARCH-09] [Phase 6] [Size: M] **红灯** 编写内网存活和就绪探针的失败测试。检查三服务健康端点；断开各自关键依赖再恢复，分别检查进程存活、就绪和公开路由。
   - 依赖：T104、T106。主要文件：`backend/gateway-service/src/test/java/com/yt/gateway/config/ServiceHealthTest.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl gateway-service -Dtest=ServiceHealthTest test`。完成判据：命中本项预期断言并记录失败差异。来源：`spec.md` AC-02、AC-25；`plan.md` §4 可观测性、§6 M3 并发、撤权与依赖故障验收。
 
-- [ ] T108 [REQ-01] [REQ-02] [AC-02] [AC-25] [ARCH-08] [ARCH-09] [Phase 6] [Size: M] **绿灯** 配置对应服务的存活与关键依赖就绪检查，通过内网提供检查入口。
+- [x] T108 [REQ-01] [REQ-02] [AC-02] [AC-25] [ARCH-08] [ARCH-09] [Phase 6] [Size: M] **绿灯** 配置对应服务的存活与关键依赖就绪检查，通过内网提供检查入口。
   - 依赖：T107。主要文件：`backend/gateway-service/src/main/resources/application.yml`、`backend/user-service/src/main/resources/application.yml`、`backend/data-service/src/main/resources/application.yml`、`deploy/compose.yaml`、`backend/gateway-service/src/main/java/com/yt/gateway/config/DependencyHealth.java`。
   - 验证：在项目根执行 `./backend/mvnw -f backend/pom.xml -pl gateway-service -Dtest=ServiceHealthTest test`。完成判据：进程存活可与依赖就绪独立判断，关键依赖失效后就绪失败，恢复后就绪通过，公开入口无法访问运维端点。来源：`spec.md` AC-02、AC-25；`plan.md` §4 可观测性、§6 M3 并发、撤权与依赖故障验收。
+
+### T105–T108 验证证据
+
+按本次排期暂缓 Phase 5（含 T088）。使用 JDK `1.8.0_514`、Maven Wrapper `3.9.16` 和独立合成 Compose 环境。请求经 Nginx HTTPS 入口，内部授权调用沿用双向 TLS。验收环境关闭了 Nacos 鉴权。
+
+| 检查 | 红灯实测 | 绿灯实测 |
+| --- | --- | --- |
+| T105–T106 `ImportRequestTraceTest` | 1 项断言失败。响应带请求 ID，网关缺少对应的最小日志。 | 1 项通过。上传 201、核验 200 和越权查询 403 的请求分别在三服务关联。可见批次记录批次 ID 和行数，日志未检出合成账号、凭据、JWT、文件或核验依据标记。 |
+| T107–T108 `ServiceHealthTest` | 9 项中 8 项失败。内网探针返回 404 或 401，公网拒绝访问的用例通过。 | 9 项通过。断开及恢复 Redis、MySQL、Nacos、用户服务和数据服务时，受影响服务的就绪状态从 200 变为 503 并恢复 200，仍运行的服务存活为 200。Nginx 对运维路径返回 404。 |
+
+日志验收沿用 T102 的独立范围及 `UPLOAD_CHAIN_TEST_*` 配置。探针验收通过 `SERVICE_HEALTH_TEST_PROJECT` 指定可断开依赖的独立 Compose 项目，沿用 `UPLOAD_CHAIN_TEST_COMPOSE_ENV` 和可选的 `UPLOAD_CHAIN_TEST_COMPOSE_OVERRIDE`。用例等待依赖恢复及 Nacos 重新注册后再发起后续检查。动态映射 MySQL 宿主机端口时，故障恢复后重新读取端口再执行数据库回归。
+
+网关回归 51 项、用户服务全量 74 项、数据服务 `verify` 全量 241 项均通过，0 项失败、0 项执行错误、0 项跳过。默认 Compose 配置确认三个 Java 服务的就绪探针使用内网端口，`nginx -t` 和 `git diff --check` 均通过。
 
 ## Phase 7 · M3 · 浏览器回归与交付核对
 
