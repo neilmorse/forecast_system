@@ -130,16 +130,17 @@ class ImportWriteControllerTest extends ImportApiTestSupport {
         assertThat(denied.toString()).doesNotContain("internal source information");
     }
 
-    // Implements: [REQ-02] [AC-02]
+    // Verifies: [REQ-02] [AC-23] [AC-25].
     @Test
-    @DisplayName("AC-02 旧修订号返回共享的 409 修订冲突")
+    @DisplayName("AC-23/25 旧修订号返回 409 修订冲突及可见批次 ID")
     void returnsTheStableRevisionConflictCode() throws Exception {
         JsonNode ready = body(mvc.perform(multipart(batches()).file(fixture("valid.csv"))
                 .with(jwt().jwt(token -> token.subject("10101")))).andExpect(status().isCreated()).andReturn());
         JsonNode actual = body(mvc.perform(post(batches() + "/" + ready.get("id").textValue() + "/submit")
                 .with(jwt().jwt(token -> token.subject("10101"))).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"revision\":\"2\"}")).andExpect(status().isConflict()).andReturn());
-        ObjectNode expected = contract("issue.json").get("staleRevision").deepCopy();
+        ObjectNode expected = contract("preview-stale.json").required("staleRevision").deepCopy();
+        expected.set("batchId", ready.required("id"));
         assertThat(actual.get("requestId").textValue()).isNotBlank();
         expected.set("requestId", actual.get("requestId"));
         assertThat(actual).isEqualTo(expected);

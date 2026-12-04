@@ -19,12 +19,14 @@ import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.beans.factory.support.BeanDefinitionRegistry;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.cloud.client.DefaultServiceInstance;
 import org.springframework.cloud.client.ServiceInstance;
 import org.springframework.cloud.client.discovery.DiscoveryClient;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Profile;
+import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -32,6 +34,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.reactive.server.WebTestClient;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.netty.DisposableServer;
 import reactor.netty.http.server.HttpServer;
@@ -52,8 +55,12 @@ import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.when;
 
-@SpringBootTest(classes = GatewayApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(classes = GatewayApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "import.upload.max-request-size=128B")
 @Import(PublicRoutesTest.TestDiscovery.class)
 @ActiveProfiles("public-routes-test")
 class PublicRoutesTest {
@@ -75,6 +82,8 @@ class PublicRoutesTest {
 
     @Autowired
     private WebTestClient gateway;
+    @MockBean
+    private ReactiveStringRedisTemplate redis;
 
     @DynamicPropertySource
     static void configureGateway(DynamicPropertyRegistry properties) throws Exception {
@@ -94,6 +103,8 @@ class PublicRoutesTest {
     @BeforeEach
     void clearForwardedRequests() {
         FORWARDED.clear();
+        when(redis.<List<Long>>execute(any(), anyList(), anyList()))
+                .thenReturn(Flux.just(Arrays.asList(1L, 1L)));
     }
 
     @AfterAll
@@ -139,6 +150,30 @@ class PublicRoutesTest {
         assertThat(request.uri).isEqualTo(uri);
         assertThat(request.method).isEqualTo(method);
         assertThat(request.headers.get(HttpHeaders.AUTHORIZATION)).isEqualTo("Bearer " + token);
+    }
+
+    // Verifies: [AC-24] [INV-01].
+    @Test
+    @DisplayName("AC-24 上传声明长度超限时网关拒绝转发")
+    void rejectsKnownOversizeBeforeRouting() throws Exception {
+        String token = jwt("valid");
+        gateway.post().uri(BATCHES).headers(headers -> headers.setBearerAuth(token))
+                .contentLength(129).bodyValue(new byte[129]).exchange()
+                .expectStatus().isEqualTo(413).expectBody().jsonPath("$.code").isEqualTo("PAYLOAD_TOO_LARGE");
+        assertThat(FORWARDED).isEmpty();
+    }
+
+    // Verifies: [AC-24] [INV-01].
+    @Test
+    @DisplayName("AC-24 无声明长度的上传按转发字节计量，超限时中止")
+    void rejectsOversizeWhileStreaming() throws Exception {
+        String token = jwt("valid");
+        byte[] chunk = new byte[66];
+        gateway.post().uri(BATCHES).headers(headers -> headers.setBearerAuth(token))
+                .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                .body(Flux.just(chunk, chunk), byte[].class).exchange()
+                .expectStatus().isEqualTo(413).expectBody().jsonPath("$.code").isEqualTo("PAYLOAD_TOO_LARGE");
+        assertThat(FORWARDED).isEmpty();
     }
 
     // Implements: [REQ-01] [AC-25], plan §4 reject JWTs that fail signature or claim validation.

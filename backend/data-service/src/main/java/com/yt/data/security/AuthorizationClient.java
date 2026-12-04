@@ -1,7 +1,10 @@
 package com.yt.data.security;
 
+import com.yt.data.config.ImportRequestLog;
 import com.yt.data.web.RequestId;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.actuate.health.Health;
+import org.springframework.boot.actuate.health.HealthIndicator;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -33,8 +36,9 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 @Component
-public class AuthorizationClient {
+public class AuthorizationClient implements HealthIndicator {
     private static final String CHECK_PATH = "/internal/authorizations/check";
+    private static final String READINESS_PATH = "/actuator/health/readiness";
     private final URI endpoint;
     private final RestTemplate http;
 
@@ -87,10 +91,13 @@ public class AuthorizationClient {
         body.put("action", action.name());
 
         int status;
+        long started = System.nanoTime();
         try {
             status = http.postForEntity(endpoint, new HttpEntity<>(body, headers), Void.class).getStatusCodeValue();
         } catch (RestClientException ex) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Authorization service unavailable", ex);
+        } finally {
+            ImportRequestLog.authorization(System.nanoTime() - started);
         }
         switch (status) {
             case 204:
@@ -101,6 +108,17 @@ public class AuthorizationClient {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Insufficient role or data scope");
             default:
                 throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Authorization service returned HTTP " + status);
+        }
+    }
+
+    // Implements: [AC-25] [ARCH-08] [ARCH-09]. Use the authorization service's mTLS connection.
+    @Override
+    public Health health() {
+        try {
+            int status = http.getForEntity(endpoint.resolve(READINESS_PATH), Void.class).getStatusCodeValue();
+            return (status == 200 ? Health.up() : Health.down().withDetail("status", status)).build();
+        } catch (RestClientException failure) {
+            return Health.down(failure).build();
         }
     }
 

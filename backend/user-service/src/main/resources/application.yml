@@ -20,6 +20,14 @@ nacos:
 server:
   port: ${SERVER_PORT:8081}
 
+# Implements: [AC-02] [AC-25] [ARCH-08] [ARCH-09].
+management:
+  endpoints.web.exposure.include: health
+  endpoint.health:
+    show-details: never
+    probes.enabled: true
+    group.readiness.include: readinessState,db,serviceRegistration
+
 authorization:
   tls:
     port: ${AUTHORIZATION_TLS_PORT:-1}

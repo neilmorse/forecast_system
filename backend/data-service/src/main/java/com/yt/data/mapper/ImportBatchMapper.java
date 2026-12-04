@@ -47,10 +47,10 @@ public interface ImportBatchMapper {
     @Update("UPDATE import_row SET issues=#{issues} WHERE scope_id=#{scopeId} AND batch_id=#{batchId} AND `row_number`=#{rowNumber}")
     int saveRowIssues(Row row);
 
-    @Update("UPDATE import_batch SET status='REJECTED', completed_at=#{completedAt} WHERE scope_id=#{scopeId} "
-            + "AND id=#{batchId} AND revision=#{revision} AND status IN ('READY','REVIEW_REQUIRED')")
-    int rejectBatch(@Param("scopeId") long scopeId, @Param("batchId") long batchId,
-                    @Param("revision") long revision, @Param("completedAt") LocalDateTime completedAt);
+    // Implements: [AC-22] [AC-23] [INV-07].
+    @Update("UPDATE import_batch SET status='REJECTED', completed_at=#{completedAt}, issues=#{issues} WHERE scope_id=#{scopeId} "
+            + "AND id=#{id} AND revision=#{revision} AND status IN ('READY','REVIEW_REQUIRED')")
+    int rejectBatch(Batch batch);
 
     @Insert("INSERT INTO import_row (scope_id, batch_id, `row_number`, source_id, obtained_at, source_publication_number, "
             + "original_url, provenance, publication_id, action, fields, match_snapshot, issues, source_missing) "

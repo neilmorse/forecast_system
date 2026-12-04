@@ -10,6 +10,7 @@ import com.yt.data.parse.CsvImportParser;
 import com.yt.data.parse.ExcelImportParser;
 import com.yt.data.parse.ImportCaseFiles;
 import com.yt.data.parse.ImportCaseFiles.Format;
+import com.yt.data.parse.UploadLimits;
 import com.yt.data.security.AuthorizationClient;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,7 +39,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(classes = {ImportDatabaseTestConfiguration.class, ReviewServiceTestSupport.JsonTestConfiguration.class,
         ImportPreviewService.class, ImportSubmitService.class, ReviewPreview.class, ImportBatchVisibility.class,
         PublicationQueryService.class, SuccessfulImports.class, ConfirmationService.class, SourcePolicy.class, ImportRowValidator.class,
-        CsvImportParser.class, ExcelImportParser.class},
+        CsvImportParser.class, ExcelImportParser.class, UploadLimits.class},
         webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @ActiveProfiles("test")
 @EnabledIfEnvironmentVariable(named = "DATA_DB_TEST_URL", matches = ".+")

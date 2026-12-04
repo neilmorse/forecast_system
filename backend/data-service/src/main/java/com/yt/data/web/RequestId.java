@@ -23,7 +23,10 @@ public final class RequestId {
         if (!(attributes instanceof ServletRequestAttributes)) {
             return UUID.randomUUID().toString();
         }
-        HttpServletRequest request = ((ServletRequestAttributes) attributes).getRequest();
+        return forRequest(((ServletRequestAttributes) attributes).getRequest());
+    }
+
+    public static String forRequest(HttpServletRequest request) {
         String id = (String) request.getAttribute(ATTRIBUTE);
         if (id == null) {
             String forwarded = request.getHeader(HEADER);

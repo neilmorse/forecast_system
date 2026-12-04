@@ -23,6 +23,7 @@ import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Profile;
+import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -33,18 +34,22 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.reactive.server.EntityExchangeResult;
 import org.springframework.test.web.reactive.server.WebTestClient;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.netty.DisposableServer;
 import reactor.netty.http.server.HttpServer;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.when;
 
 @SpringBootTest(classes = GatewayApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -67,6 +72,7 @@ class GatewayErrorTest {
     @Autowired WebTestClient gateway;
     @Autowired ObjectMapper json;
     @MockBean ReactiveJwtDecoder decoder;
+    @MockBean ReactiveStringRedisTemplate redis;
 
     @DynamicPropertySource
     static void startSyntheticDownstream(DynamicPropertyRegistry properties) {
@@ -106,6 +112,8 @@ class GatewayErrorTest {
         FORWARDED_IDS.clear();
         when(decoder.decode(TOKEN)).thenReturn(Mono.just(Jwt.withTokenValue(TOKEN).header("alg", "RS256")
                 .subject("10101").build()));
+        when(redis.<List<Long>>execute(any(), anyList(), anyList()))
+                .thenReturn(Flux.just(Arrays.asList(1L, 1L)));
     }
 
     @AfterAll

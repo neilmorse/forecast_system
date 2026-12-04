@@ -1,13 +1,28 @@
 package com.yt.gateway.config;
 
+import com.yt.gateway.security.GatewayRateLimiter;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.gateway.config.HttpClientCustomizer;
+import org.springframework.cloud.gateway.filter.GatewayFilter;
+import org.springframework.cloud.gateway.filter.factory.RequestRateLimiterGatewayFilterFactory;
+import org.springframework.cloud.gateway.filter.factory.RequestRateLimiterGatewayFilterFactory.Config;
 import org.springframework.cloud.gateway.filter.headers.HttpHeadersFilter;
 import org.springframework.cloud.gateway.route.RouteLocator;
 import org.springframework.cloud.gateway.route.builder.RouteLocatorBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.core.io.buffer.DataBufferUtils;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.server.reactive.ServerHttpRequest;
+import org.springframework.http.server.reactive.ServerHttpRequestDecorator;
+import org.springframework.util.unit.DataSize;
+import org.springframework.web.server.ResponseStatusException;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 
 import static org.springframework.http.HttpMethod.DELETE;
@@ -28,18 +43,65 @@ public class PublicRoutes {
 
     // Implements: [REQ-01] [AC-25], plan §3 forward only listed method/path pairs to discovered services.
     @Bean
-    RouteLocator publicRouteLocator(RouteLocatorBuilder routes) {
+    RouteLocator publicRouteLocator(RouteLocatorBuilder routes,
+                                    RequestRateLimiterGatewayFilterFactory limits, GatewayRateLimiter rateLimiter,
+                                    @Value("${import.upload.max-request-size:2MB}") String maxUploadSize) {
+        long maxUploadBytes = DataSize.parse(maxUploadSize).toBytes();
+        if (maxUploadBytes <= 0) {
+            throw new IllegalArgumentException("上传请求上限须为正字节数");
+        }
+        GatewayFilter login = limits.apply(new Config().setRateLimiter(rateLimiter).setKeyResolver(rateLimiter::loginKey));
+        GatewayFilter authenticated = limits.apply(new Config().setRateLimiter(rateLimiter).setKeyResolver(rateLimiter::protectedKey));
         return routes.routes()
-                .route("session", r -> r.method(GET, POST, DELETE).and().path(false, SESSION).uri("lb://user-service"))
-                .route("import-batches", r -> r.method(GET, POST).and().path(false, IMPORT_BATCHES).uri(DATA_SERVICE))
+                .route(GatewayRateLimiter.LOGIN_ROUTE, r -> r.method(POST).and().path(false, SESSION)
+                        .filters(filters -> filters.filter(login)).uri("lb://user-service"))
+                .route("session", r -> r.method(GET, DELETE).and().path(false, SESSION)
+                        .filters(filters -> filters.filter(authenticated)).uri("lb://user-service"))
+                .route("import-batches", r -> r.method(GET).and().path(false, IMPORT_BATCHES)
+                        .filters(filters -> filters.filter(authenticated)).uri(DATA_SERVICE))
+                .route("import-upload", r -> r.method(POST).and().path(false, IMPORT_BATCHES)
+                        .filters(filters -> filters.filter(authenticated).filter(limitUpload(maxUploadBytes))).uri(DATA_SERVICE))
                 .route("import-batch-results", r -> r.method(GET).and().path(false,
-                        IMPORT_BATCH, IMPORT_BATCH + "/rows").uri(DATA_SERVICE))
+                        IMPORT_BATCH, IMPORT_BATCH + "/rows").filters(filters -> filters.filter(authenticated)).uri(DATA_SERVICE))
                 .route("confirmations", r -> r.method(PUT).and().path(false,
-                        IMPORT_BATCH + "/confirmations").uri(DATA_SERVICE))
-                .route("submit", r -> r.method(POST).and().path(false, IMPORT_BATCH + "/submit").uri(DATA_SERVICE))
+                        IMPORT_BATCH + "/confirmations").filters(filters -> filters.filter(authenticated)).uri(DATA_SERVICE))
+                .route("submit", r -> r.method(POST).and().path(false, IMPORT_BATCH + "/submit")
+                        .filters(filters -> filters.filter(authenticated)).uri(DATA_SERVICE))
                 .route("recruitment-publications", r -> r.method(GET).and().path(false,
-                        PUBLICATIONS, PUBLICATIONS + "/{publicationId:[1-9][0-9]*}").uri(DATA_SERVICE))
+                        PUBLICATIONS, PUBLICATIONS + "/{publicationId:[1-9][0-9]*}")
+                        .filters(filters -> filters.filter(authenticated)).uri(DATA_SERVICE))
                 .build();
+    }
+
+    // Implements: [AC-24]. Forward body buffers as they arrive and also bound requests without Content-Length.
+    private static GatewayFilter limitUpload(long maxBytes) {
+        return (exchange, chain) -> {
+            ServerHttpRequest request = exchange.getRequest();
+            if (request.getHeaders().getContentLength() > maxBytes) {
+                return Mono.error(uploadTooLarge());
+            }
+            ServerHttpRequest limited = new ServerHttpRequestDecorator(request) {
+                @Override
+                public Flux<DataBuffer> getBody() {
+                    return Flux.defer(() -> {
+                        AtomicLong received = new AtomicLong();
+                        return super.getBody().handle((buffer, output) -> {
+                            if (received.addAndGet(buffer.readableByteCount()) > maxBytes) {
+                                DataBufferUtils.release(buffer);
+                                output.error(uploadTooLarge());
+                            } else {
+                                output.next(buffer);
+                            }
+                        });
+                    });
+                }
+            };
+            return chain.filter(exchange.mutate().request(limited).build());
+        };
+    }
+
+    private static ResponseStatusException uploadTooLarge() {
+        return new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "上传请求超过网关上限");
     }
 
     // Implements: [REQ-01] [AC-25], plan §4 remove incoming identity headers from the proxied request.

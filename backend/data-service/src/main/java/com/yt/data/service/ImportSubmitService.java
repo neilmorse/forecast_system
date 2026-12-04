@@ -43,6 +43,7 @@ import static com.yt.data.mapper.PublicationIdentityMapper.ORIGINAL_URL;
 import static com.yt.data.mapper.PublicationIdentityMapper.SOURCE_NUMBER;
 import static com.yt.data.security.AuthorizationClient.Action.SUBMIT;
 import static com.yt.data.service.ImportPreviewService.importTransaction;
+import static com.yt.data.service.ImportPreviewService.issue;
 import static com.yt.data.service.ImportPreviewService.lockScope;
 import static com.yt.data.service.ImportPreviewService.nowUtc;
 import static com.yt.data.service.ImportPreviewService.requireOne;
@@ -51,6 +52,9 @@ import static com.yt.data.service.PublicationMatcher.normalizeIdentifier;
 
 @Service
 public class ImportSubmitService {
+    public static final String PREVIEW_STALE = "PREVIEW_STALE";
+    public static final String BATCH_REVISION_CONFLICT = "BATCH_REVISION_CONFLICT";
+
     private final AuthorizationClient authorization;
     private final SourcePolicyMapper scopes;
     private final SourcePolicy sourcePolicy;
@@ -80,9 +84,9 @@ public class ImportSubmitService {
         this.json = json;
     }
 
-    // Implements: [REQ-01] [REQ-02] [INV-01] [INV-07] [AC-19] [AC-20] [AC-21] [AC-22] [AC-25] [AC-26].
+    // Implements: [REQ-01] [REQ-02] [INV-01] [INV-07] [AC-19] [AC-20] [AC-21] [AC-22] [AC-23] [AC-25] [AC-26].
     public ImportBatchResult submit(Jwt jwt, long scopeId, long batchId, long revision) {
-        return transaction.execute(status -> {
+        Optional<ImportBatchResult> result = transaction.execute(status -> {
             lockScope(scopes, scopeId);
             Optional<Batch> locked = batches.lockBatch(scopeId, batchId);
             authorization.check(jwt, Long.toString(scopeId), SUBMIT);
@@ -95,10 +99,10 @@ public class ImportSubmitService {
             rows.forEach(row -> fields.add(sourcePolicy.checkRetainedRow(row)));
             Optional<ImportBatchResult> committed = successful.find(scopeId, batch.fileDigest);
             if (committed.isPresent()) {
-                return committed.get();
+                return committed;
             }
             if (batch.revision != revision) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "BATCH_REVISION_CONFLICT");
+                throw new ResponseStatusException(HttpStatus.CONFLICT, BATCH_REVISION_CONFLICT);
             }
             if ((!"READY".equals(batch.status) && !"REVIEW_REQUIRED".equals(batch.status)) || !"[]".equals(batch.issues)
                     || rows.isEmpty() || rows.stream().anyMatch(row -> row.action == null || row.sourceId == null
@@ -111,21 +115,39 @@ public class ImportSubmitService {
             }
             List<FieldChange> unconfirmed = changes.stream().filter(change -> change.confirmedBy == null).collect(Collectors.toList());
             if (!unconfirmed.isEmpty()) {
-                return rejectUnconfirmed(batch, rows, unconfirmed);
+                return Optional.of(rejectUnconfirmed(batch, rows, unconfirmed));
             }
             if (!"READY".equals(batch.status)) {
                 throw new IllegalStateException("核验齐全的导入批次未就绪");
             }
 
-            List<PreparedRow> decisions = recheckDecisions(scopeId, rows, fields);
+            List<PreparedRow> decisions = currentDecisions(scopeId, rows, fields);
+            for (int index = 0; index < rows.size(); index++) {
+                if (!matchesPreview(rows.get(index), decisions.get(index))) {
+                    rejectStalePreview(batch);
+                    return Optional.empty();
+                }
+            }
             LocalDateTime completedAt = nowUtc();
             int inserts = publish(batch, decisions, changes, completedAt);
             requireOne(batches.commitBatch(scopeId, batch.id, revision, completedAt), "更新批次生效结果");
             successful.record(batch);
             batch.status = "COMMITTED";
             batch.completedAt = completedAt;
-            return new ImportBatchResult(batch, inserts, 0);
+            return Optional.of(new ImportBatchResult(batch, inserts, 0));
         });
+        // The rejection is queryable before the conflict is reported.
+        return result.orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, PREVIEW_STALE));
+    }
+
+    private void rejectStalePreview(Batch batch) {
+        try {
+            batch.issues = json.writeValueAsString(Collections.singletonList(
+                    issue(PREVIEW_STALE, null, "预览已过期，请重新预览并核对", null)));
+        } catch (JsonProcessingException failure) {
+            throw new IllegalStateException("无法保存预览过期的批次问题", failure);
+        }
+        rejectBatch(batch);
     }
 
     private ImportBatchResult rejectUnconfirmed(Batch batch, List<Row> rows, List<FieldChange> unconfirmed) {
@@ -152,14 +174,17 @@ public class ImportSubmitService {
             }
             requireOne(batches.saveRowIssues(row), "保存未核验的行问题");
         }
-        batch.completedAt = nowUtc();
-        requireOne(batches.rejectBatch(batch.scopeId, batch.id, batch.revision, batch.completedAt), "退回未核验批次");
-        batch.status = "REJECTED";
+        rejectBatch(batch);
         return new ImportBatchResult(batch, 0, byRow.size());
     }
 
-    // Implements: [AC-21] [INV-07]. A confirmed value cannot overwrite a changed publication or identity.
-    private List<PreparedRow> recheckDecisions(long scopeId, List<Row> rows, List<Map<String, String>> fields) {
+    private void rejectBatch(Batch batch) {
+        batch.completedAt = nowUtc();
+        requireOne(batches.rejectBatch(batch), "退回导入批次");
+        batch.status = "REJECTED";
+    }
+
+    private List<PreparedRow> currentDecisions(long scopeId, List<Row> rows, List<Map<String, String>> fields) {
         List<PreparedRow> decisions = new ArrayList<>();
         for (int index = 0; index < rows.size(); index++) {
             Row stored = rows.get(index);
@@ -172,23 +197,22 @@ public class ImportSubmitService {
             decisions.add(new PreparedRow(input, fields.get(index), new ArrayList<>()));
         }
         review.decide(scopeId, decisions);
-        for (int index = 0; index < rows.size(); index++) {
-            Row stored = rows.get(index);
-            PreparedRow decision = decisions.get(index);
-            if (!Objects.equals(stored.action, decision.row.action) || !Objects.equals(stored.publicationId, decision.row.publicationId)
-                    || (stored.publicationId != null && !sameVersion(stored, decision))) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "PREVIEW_STALE");
-            }
-        }
         return decisions;
     }
 
-    private boolean sameVersion(Row stored, PreparedRow decision) {
+    // Implements: [AC-21] [AC-23] [INV-07]. The scope lock protects this comparison through publication.
+    private boolean matchesPreview(Row stored, PreparedRow decision) {
+        if (decision.snapshot == null || !Objects.equals(stored.action, decision.row.action)
+                || !Objects.equals(stored.publicationId, decision.row.publicationId)) {
+            return false;
+        }
         try {
-            JsonNode version = json.readTree(stored.matchSnapshot).path("recordVersion");
-            return version.isIntegralNumber() && Long.valueOf(version.longValue()).equals(decision.snapshot.get("recordVersion"));
+            JsonNode previous = json.readTree(stored.matchSnapshot);
+            // Parse both snapshots as JSON so IDs and versions use the same numeric node types.
+            JsonNode current = json.readTree(json.writeValueAsString(decision.snapshot));
+            return previous.equals(current);
         } catch (JsonProcessingException failure) {
-            throw new IllegalStateException("无法读取导入行匹配快照", failure);
+            throw new IllegalStateException("无法比较导入行匹配快照", failure);
         }
     }
 

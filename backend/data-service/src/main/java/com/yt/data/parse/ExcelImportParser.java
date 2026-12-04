@@ -22,6 +22,10 @@ import java.util.Map;
 public final class ExcelImportParser {
     // Implements: [REQ-02] [AC-02] [AC-18]
     public List<ImportRow> parse(InputStream input) throws IOException {
+        return parse(input, Integer.MAX_VALUE);
+    }
+
+    public List<ImportRow> parse(InputStream input, int maxDataRows) throws IOException {
         try (XSSFWorkbook workbook = new XSSFWorkbook(input, false)) {
             if (workbook.getNumberOfSheets() != 1) {
                 throw new ImportTemplateException(1, "Excel 模板须包含一个招聘发布工作表");
@@ -33,6 +37,7 @@ public final class ExcelImportParser {
                 if (row.getRowNum() == 0) {
                     continue;
                 }
+                UploadLimits.checkRow(row.getRowNum() + 1, maxDataRows);
                 Map<String, String> fields = readFields(row, fieldsByColumn);
                 if (!fields.isEmpty()) {
                     rows.add(new ImportRow(row.getRowNum() + 1, fields));

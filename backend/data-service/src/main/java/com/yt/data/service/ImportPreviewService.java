@@ -2,6 +2,7 @@ package com.yt.data.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.yt.data.config.ImportRequestLog;
 import com.yt.data.mapper.ImportBatchMapper;
 import com.yt.data.mapper.ImportBatchMapper.Batch;
 import com.yt.data.mapper.ImportBatchMapper.FieldChange;
@@ -12,9 +13,9 @@ import com.yt.data.parse.CsvImportParser;
 import com.yt.data.parse.ExcelImportParser;
 import com.yt.data.parse.ImportRow;
 import com.yt.data.parse.ImportTemplateException;
+import com.yt.data.parse.UploadLimits;
 import com.yt.data.security.AuthorizationClient;
 import com.yt.data.service.ReviewPreview.PreparedRow;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -22,11 +23,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.util.unit.DataSize;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.security.MessageDigest;
@@ -59,13 +58,13 @@ public class ImportPreviewService {
     private final CsvImportParser csv;
     private final ExcelImportParser excel;
     private final ImportRowValidator validator;
-    private final long maxFileBytes;
+    private final UploadLimits uploadLimits;
 
     public ImportPreviewService(AuthorizationClient authorization, SourcePolicyMapper scopes, SourcePolicy sourcePolicy,
                                 ImportBatchMapper batches, ReviewPreview review, SuccessfulImports successful,
                                 PlatformTransactionManager transactions, ObjectMapper json,
                                 CsvImportParser csv, ExcelImportParser excel, ImportRowValidator validator,
-                                @Value("${spring.servlet.multipart.max-file-size:1MB}") String maxFileSize) {
+                                UploadLimits uploadLimits) {
         this.authorization = authorization;
         this.scopes = scopes;
         this.sourcePolicy = sourcePolicy;
@@ -77,10 +76,7 @@ public class ImportPreviewService {
         this.csv = csv;
         this.excel = excel;
         this.validator = validator;
-        this.maxFileBytes = DataSize.parse(maxFileSize).toBytes();
-        if (maxFileBytes <= 0 || maxFileBytes >= Integer.MAX_VALUE) {
-            throw new IllegalArgumentException("导入文件上限须为可缓冲的正字节数");
-        }
+        this.uploadLimits = uploadLimits;
     }
 
     // Implements: [REQ-01] [REQ-02] [INV-01] [INV-07] [AC-02] [AC-18] [AC-24] [AC-25]
@@ -93,19 +89,30 @@ public class ImportPreviewService {
             throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "仅支持 .xlsx 和 UTF-8 CSV");
         }
 
-        byte[] file = readFile(input);
-        byte[] digest = sha256().digest(file);
+        byte[] file;
         List<ImportRow> rows;
-        try (InputStream bytes = new ByteArrayInputStream(file)) {
-            rows = csvFile ? csv.parse(bytes) : excel.parse(bytes);
-        } catch (ImportTemplateException problem) {
-            return savePreview(jwt, scopeId, userId, digest, Collections.emptyList(),
-                    Collections.singletonList(issue("INVALID_FIELD", null, problem.getMessage(), problem.getRowNumber())));
+        List<Map<String, Object>> fileIssues = Collections.emptyList();
+        uploadLimits.acquire();
+        long started = System.nanoTime();
+        try {
+            file = uploadLimits.readFile(input);
+            try (InputStream bytes = new ByteArrayInputStream(file)) {
+                if (!csvFile) {
+                    uploadLimits.checkWorkbook(file);
+                }
+                rows = csvFile ? csv.parse(bytes, uploadLimits.maxDataRows()) : excel.parse(bytes, uploadLimits.maxDataRows());
+            } catch (ImportTemplateException problem) {
+                rows = Collections.emptyList();
+                fileIssues = Collections.singletonList(issue("INVALID_FIELD", null, problem.getMessage(), problem.getRowNumber()));
+            }
+        } finally {
+            ImportRequestLog.parsing(System.nanoTime() - started);
+            uploadLimits.release();
         }
-        List<Map<String, Object>> fileIssues = rows.isEmpty()
-                ? Collections.singletonList(issue("INVALID_FIELD", null, "文件缺少招聘发布数据", null))
-                : Collections.emptyList();
-        return savePreview(jwt, scopeId, userId, digest, rows, fileIssues);
+        if (rows.isEmpty() && fileIssues.isEmpty()) {
+            fileIssues = Collections.singletonList(issue("INVALID_FIELD", null, "文件缺少招聘发布数据", null));
+        }
+        return savePreview(jwt, scopeId, userId, sha256().digest(file), rows, fileIssues);
     }
 
     // Implements: [AC-19] [AC-20] [AC-21] [AC-22] [AC-23] [AC-26] [INV-07].
@@ -193,19 +200,6 @@ public class ImportPreviewService {
         row.provenance = retained.remove("provenance");
         retained.remove("sourceChannel");
         return new PreparedRow(row, issues.isEmpty() ? retained : Collections.emptyMap(), issues);
-    }
-
-    private byte[] readFile(InputStream input) throws IOException {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        byte[] buffer = new byte[8192];
-        int count;
-        while ((count = input.read(buffer)) != -1) {
-            if ((long) bytes.size() + count > maxFileBytes) {
-                throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "导入文件超过上传上限");
-            }
-            bytes.write(buffer, 0, count);
-        }
-        return bytes.toByteArray();
     }
 
     private String write(Object data) {

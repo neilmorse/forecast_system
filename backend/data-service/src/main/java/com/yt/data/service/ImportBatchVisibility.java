@@ -3,6 +3,7 @@ package com.yt.data.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.yt.data.config.ImportRequestLog;
 import com.yt.data.mapper.ImportBatchMapper;
 import com.yt.data.mapper.ImportBatchMapper.Batch;
 import com.yt.data.mapper.ImportBatchMapper.FieldChange;
@@ -47,7 +48,10 @@ public class ImportBatchVisibility {
     // Implements: [INV-01] [AC-18] [AC-24] [AC-25]. The caller checks the current role and scope.
     @Transactional(readOnly = true)
     public Optional<BatchProjection> find(long scopeId, long batchId) {
-        return batches.findBatch(scopeId, batchId).flatMap(batch -> project(batch, policies(scopeId)));
+        Optional<BatchProjection> visible = batches.findBatch(scopeId, batchId).flatMap(batch -> project(batch, policies(scopeId)));
+        // Implements: [AC-24] [AC-25] [ARCH-09].
+        visible.ifPresent(batch -> ImportRequestLog.batch(batch.summary.batch.id, batch.rows.size()));
+        return visible;
     }
 
     Map<Long, DisplayPolicy> policies(long scopeId) {

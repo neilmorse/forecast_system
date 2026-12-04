@@ -2,6 +2,13 @@ x-java-service: &java-service
   image: eclipse-temurin:8-jre-jammy
   command: [java, -jar, /app/service.jar]
   networks: [backend]
+  # Implements: [AC-02] [AC-25] [ARCH-08] [ARCH-09].
+  healthcheck:
+    test: [CMD, curl, -fsS, http://localhost:8080/actuator/health/readiness]
+    start_period: 45s
+    interval: 10s
+    timeout: 8s
+    retries: 3
 
 x-java-environment: &java-environment
   SERVER_PORT: "8080"
@@ -65,6 +72,7 @@ services:
       <<: *java-environment
       REDIS_HOST: redis
       REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD}
+      GATEWAY_TRUSTED_PROXY_HOST: nginx
       JWT_PUBLIC_KEY_FILE: /run/secrets/jwt-public-key
     secrets: [jwt-public-key]
     volumes:
@@ -123,7 +131,7 @@ services:
         read_only: true
         bind: {create_host_path: false}
     tmpfs:
-      - /run/multipart:size=64m
+      - /run/multipart:size=64m,noexec,nosuid,nodev
     depends_on:
       mysql: {condition: service_healthy}
       nacos: {condition: service_healthy}
@@ -131,6 +139,8 @@ services:
   nginx:
     image: nginx:alpine
     depends_on: [gateway-service]
+    tmpfs:
+      - /run/upload-body:size=64m,noexec,nosuid,nodev
     ports:
       - '127.0.0.1:${HTTPS_PORT:-8443}:443'
     networks: [ingress, backend]

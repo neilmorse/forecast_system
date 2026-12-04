@@ -5,6 +5,8 @@ import com.alibaba.nacos.api.PropertyKeyConst;
 import com.alibaba.nacos.api.config.ConfigService;
 import com.alibaba.nacos.api.naming.NamingService;
 import com.alibaba.nacos.api.naming.pojo.Instance;
+import org.springframework.boot.actuate.health.Health;
+import org.springframework.boot.actuate.health.HealthIndicator;
 import org.springframework.boot.web.servlet.context.ServletWebServerInitializedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.env.Environment;
@@ -21,13 +23,13 @@ import java.sql.SQLException;
 import java.util.Properties;
 
 @Component
-public final class ServiceRegistration {
+public final class ServiceRegistration implements HealthIndicator {
     private static final String CONFIG_DATA_ID = "forcast-system.properties";
     private static final String DATABASE = "user_db";
 
     private final Environment environment;
     private final DataSource dataSource;
-    private NamingService naming;
+    private volatile NamingService naming;
     private String service;
     private String group;
     private Instance registration;
@@ -87,6 +89,12 @@ public final class ServiceRegistration {
         String value = environment.getProperty(key);
         Assert.state(StringUtils.hasText(value), "Required configuration " + key + " is missing");
         return value;
+    }
+
+    // Implements: [AC-02] [AC-25] [ARCH-08] [ARCH-09].
+    @Override
+    public Health health() {
+        return (naming != null && "UP".equals(naming.getServerStatus()) ? Health.up() : Health.down()).build();
     }
 
     @PreDestroy

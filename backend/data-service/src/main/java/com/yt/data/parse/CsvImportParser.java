@@ -13,6 +13,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.io.UncheckedIOException;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -26,6 +27,10 @@ public final class CsvImportParser {
 
     // Implements: [REQ-02] [AC-02] [AC-18]
     public List<ImportRow> parse(InputStream input) throws IOException {
+        return parse(input, Integer.MAX_VALUE);
+    }
+
+    public List<ImportRow> parse(InputStream input, int maxDataRows) throws IOException {
         int rowNumber = 1;
         try (Reader reader = new InputStreamReader(BOMInputStream.builder()
                 .setInputStream(CloseShieldInputStream.wrap(input)).get(), StandardCharsets.UTF_8.newDecoder());
@@ -38,6 +43,7 @@ public final class CsvImportParser {
             List<ImportRow> rows = new ArrayList<>();
             rowNumber++;
             while (records.hasNext()) {
+                UploadLimits.checkRow(rowNumber, maxDataRows);
                 Map<String, String> fields = readFields(records.next(), fieldsByColumn, rowNumber);
                 if (!fields.isEmpty()) {
                     rows.add(new ImportRow(rowNumber, fields));
@@ -45,11 +51,15 @@ public final class CsvImportParser {
                 rowNumber++;
             }
             return rows;
-        } catch (UncheckedIOException failure) {
-            if (failure.getCause() instanceof CSVException) {
-                throw new ImportTemplateException(rowNumber, "CSV 第 " + rowNumber + " 行格式无效", failure.getCause());
+        } catch (IOException | UncheckedIOException failure) {
+            IOException cause = failure instanceof IOException ? (IOException) failure : ((UncheckedIOException) failure).getCause();
+            if (cause instanceof CharacterCodingException) {
+                throw new ImportTemplateException(rowNumber, "CSV 文件须使用 UTF-8 编码", cause);
             }
-            throw failure.getCause();
+            if (cause instanceof CSVException) {
+                throw new ImportTemplateException(rowNumber, "CSV 第 " + rowNumber + " 行格式无效", cause);
+            }
+            throw cause;
         }
     }
 

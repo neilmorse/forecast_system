@@ -12,6 +12,7 @@ import com.yt.data.mapper.PublicationMapper.Publication;
 import com.yt.data.mapper.SourcePolicyMapper;
 import com.yt.data.parse.CsvImportParser;
 import com.yt.data.parse.ExcelImportParser;
+import com.yt.data.parse.UploadLimits;
 import com.yt.data.security.AuthorizationClient;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -86,7 +87,7 @@ class ImportSubmitServiceTest {
         ReviewPreview review = new ReviewPreview(identities, publications, publicationQueries, sourcePolicy);
         previews = new ImportPreviewService(authorization, scopes, sourcePolicy, batches,
                 review, successful, transactions, json,
-                new CsvImportParser(), new ExcelImportParser(), new ImportRowValidator(), "1MB");
+                new CsvImportParser(), new ExcelImportParser(), new ImportRowValidator(), new UploadLimits("1MB", "16MB", 10000, 4));
         submissions = new ImportSubmitService(authorization, scopes, sourcePolicy, batches, publications,
                 identities, transactions, visibility, successful, review, json);
     }

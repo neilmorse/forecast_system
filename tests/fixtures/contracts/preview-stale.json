@@ -1,0 +1,16 @@
+{
+  "stalePreview": {
+    "code": "PREVIEW_STALE",
+    "message": "预览已过期，请重新预览并核对",
+    "requestId": "00000000-0000-4000-8000-000000000023",
+    "batchId": "42",
+    "issues": []
+  },
+  "staleRevision": {
+    "code": "BATCH_REVISION_CONFLICT",
+    "message": "批次修订号已变化，请刷新后重试",
+    "requestId": "00000000-0000-4000-8000-000000000025",
+    "batchId": "42",
+    "issues": []
+  }
+}

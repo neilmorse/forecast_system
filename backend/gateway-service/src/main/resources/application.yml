@@ -8,6 +8,8 @@ spring:
   redis:
     host: ${REDIS_HOST:localhost}
     password: ${REDIS_PASSWORD}
+    connect-timeout: ${REDIS_CONNECT_TIMEOUT:2s}
+    timeout: ${REDIS_COMMAND_TIMEOUT:2s}
   cloud:
     gateway:
       httpclient:
@@ -28,3 +30,29 @@ nacos:
 
 server:
   port: ${SERVER_PORT:8080}
+  forward-headers-strategy: none
+
+# Implements: [AC-02] [AC-25] [ARCH-08] [ARCH-09].
+management:
+  endpoints.web.exposure.include: health
+  endpoint.health:
+    show-details: never
+    probes.enabled: true
+    group.readiness.include: readinessState,redis,nacosDiscovery
+
+gateway:
+  rate-limit:
+    trusted-proxy-host: ${GATEWAY_TRUSTED_PROXY_HOST:}
+    # Synthetic limits under B4.
+    login:
+      replenish-rate: ${LOGIN_REPLENISH_RATE:1}
+      burst-capacity: ${LOGIN_BURST_CAPACITY:5}
+      requested-tokens: 1
+    protected:
+      replenish-rate: ${PROTECTED_REPLENISH_RATE:10}
+      burst-capacity: ${PROTECTED_BURST_CAPACITY:20}
+      requested-tokens: 1
+
+import:
+  upload:
+    max-request-size: ${IMPORT_MAX_REQUEST_SIZE:2MB}

@@ -11,6 +11,7 @@ import com.yt.data.mapper.SourcePolicyMapper;
 import com.yt.data.mapper.SourcePolicyMapper.SourceUse;
 import com.yt.data.parse.CsvImportParser;
 import com.yt.data.parse.ExcelImportParser;
+import com.yt.data.parse.UploadLimits;
 import com.yt.data.security.AuthorizationClient;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -70,7 +71,7 @@ class ImportPreviewServiceTest {
             sourcePolicy, batches, new ReviewPreview(mock(PublicationIdentityMapper.class), publications,
             publicationQueries, sourcePolicy), new SuccessfulImports(mock(SuccessfulImportMapper.class), batches,
             new ImportBatchVisibility(batches, scopes, sourcePolicy, json, publicationQueries), sourcePolicy), transactions, json,
-            new CsvImportParser(), new ExcelImportParser(), new ImportRowValidator(), "1MB");
+            new CsvImportParser(), new ExcelImportParser(), new ImportRowValidator(), new UploadLimits("1MB", "16MB", 10000, 4));
     private final Jwt jwt = Jwt.withTokenValue("synthetic").header("alg", "RS256").subject("10101").build();
 
     @BeforeEach

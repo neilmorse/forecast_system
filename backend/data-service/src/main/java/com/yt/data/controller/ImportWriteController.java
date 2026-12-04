@@ -2,6 +2,7 @@ package com.yt.data.controller;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.yt.data.controller.ApiExceptionHandler.ImportRejected;
+import com.yt.data.controller.ApiExceptionHandler.SubmitConflict;
 import com.yt.data.controller.ImportDtoMapper.BatchView;
 import com.yt.data.service.ImportBatchResult;
 import com.yt.data.service.ImportBatchVisibility;
@@ -25,6 +26,9 @@ import org.springframework.web.server.ResponseStatusException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Optional;
+
+import static com.yt.data.service.ImportSubmitService.BATCH_REVISION_CONFLICT;
+import static com.yt.data.service.ImportSubmitService.PREVIEW_STALE;
 
 @RestController
 @RequestMapping("/api/scopes/{scopeId}/import-batches")
@@ -63,7 +67,7 @@ public class ImportWriteController {
         return ResponseEntity.status(status).body(dto.toBatch(requireVisible(visible).summary));
     }
 
-    // Implements: [REQ-01] [REQ-02] [AC-19] [AC-22] [AC-25] [AC-26]. A persisted rejection is reported after the transaction.
+    // Implements: [REQ-01] [REQ-02] [AC-19] [AC-22] [AC-23] [AC-25] [AC-26].
     @PostMapping(path = "/{batchId}/submit", consumes = MediaType.APPLICATION_JSON_VALUE)
     public BatchView submit(@AuthenticationPrincipal Jwt jwt, @PathVariable long scopeId,
                             @PathVariable long batchId, @RequestBody JsonNode request) {
@@ -76,6 +80,10 @@ public class ImportWriteController {
         } catch (ResponseStatusException failure) {
             if (failure.getStatus() == HttpStatus.UNPROCESSABLE_ENTITY) {
                 throw new ImportRejected(Optional.of(visibleSubmittedBatch(scopeId, batchId)));
+            }
+            if (failure.getStatus() == HttpStatus.CONFLICT
+                    && (PREVIEW_STALE.equals(failure.getReason()) || BATCH_REVISION_CONFLICT.equals(failure.getReason()))) {
+                throw new SubmitConflict(failure.getReason(), visibleSubmittedBatch(scopeId, batchId));
             }
             throw failure;
         }

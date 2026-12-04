@@ -36,6 +36,7 @@ public class SessionSecurity {
                 .exceptionHandling(errors -> errors.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                 .authorizeRequests(requests -> requests
                         .requestMatchers(request -> request.getDispatcherType() == DispatcherType.ERROR).permitAll()
+                        .antMatchers(HttpMethod.GET, "/actuator/health/liveness", "/actuator/health/readiness").permitAll()
                         .antMatchers(HttpMethod.POST, "/api/session").permitAll()
                         .antMatchers(HttpMethod.GET, "/api/session").permitAll()
                         .antMatchers(HttpMethod.DELETE, "/api/session").permitAll()

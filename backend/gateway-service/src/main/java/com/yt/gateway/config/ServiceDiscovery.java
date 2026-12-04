@@ -35,7 +35,7 @@ public final class ServiceDiscovery implements DiscoveryClient {
 
     private final Environment environment;
     private final Map<String, List<Instance>> snapshots = new ConcurrentHashMap<>();
-    private NamingService naming;
+    private volatile NamingService naming;
     private String service;
     private String group;
     private Instance registration;
@@ -113,6 +113,12 @@ public final class ServiceDiscovery implements DiscoveryClient {
     @Override
     public List<String> getServices() {
         return BUSINESS_SERVICES;
+    }
+
+    // Implements: [AC-02] [AC-25] [ARCH-08] [ARCH-09].
+    boolean isReady() {
+        return naming != null && "UP".equals(naming.getServerStatus())
+                && BUSINESS_SERVICES.stream().allMatch(serviceId -> !getInstances(serviceId).isEmpty());
     }
 
     @PreDestroy

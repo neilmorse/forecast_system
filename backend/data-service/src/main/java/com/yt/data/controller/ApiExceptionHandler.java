@@ -26,6 +26,8 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 
 import static com.yt.data.service.ImportQueryService.MAX_PAGE_SIZE;
+import static com.yt.data.service.ImportSubmitService.BATCH_REVISION_CONFLICT;
+import static com.yt.data.service.ImportSubmitService.PREVIEW_STALE;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -52,14 +54,25 @@ public class ApiExceptionHandler {
                 "导入批次不可提交", requestId(), batchId, issues));
     }
 
+    // Implements: [AC-23] [AC-25]. The controller supplies a batch projected under current source visibility.
+    @ExceptionHandler(SubmitConflict.class)
+    ResponseEntity<ErrorResponse> submitConflict(SubmitConflict failure) {
+        return conflict(failure.code, Long.toString(failure.visible.summary.batch.id));
+    }
+
     @ExceptionHandler(ResponseStatusException.class)
     ResponseEntity<ErrorResponse> responseStatus(ResponseStatusException failure) {
         HttpStatus status = failure.getStatus();
-        if (status == HttpStatus.CONFLICT && "BATCH_REVISION_CONFLICT".equals(failure.getReason())) {
-            return ResponseEntity.status(status).body(dto.toError("BATCH_REVISION_CONFLICT",
-                    "批次修订号已变化，请刷新后重试", requestId(), null, Collections.emptyList()));
+        if (status == HttpStatus.CONFLICT && BATCH_REVISION_CONFLICT.equals(failure.getReason())) {
+            return conflict(BATCH_REVISION_CONFLICT, null);
         }
         return error(status);
+    }
+
+    private ResponseEntity<ErrorResponse> conflict(String code, String batchId) {
+        String message = PREVIEW_STALE.equals(code) ? "预览已过期，请重新预览并核对" : "批次修订号已变化，请刷新后重试";
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(dto.toError(code, message, requestId(), batchId,
+                Collections.emptyList()));
     }
 
     @ExceptionHandler({HttpMessageNotReadableException.class, MissingServletRequestPartException.class,
@@ -106,6 +119,16 @@ public class ApiExceptionHandler {
         private final Optional<BatchProjection> visible;
 
         ImportRejected(Optional<BatchProjection> visible) {
+            this.visible = visible;
+        }
+    }
+
+    static final class SubmitConflict extends RuntimeException {
+        private final String code;
+        private final BatchProjection visible;
+
+        SubmitConflict(String code, BatchProjection visible) {
+            this.code = code;
             this.visible = visible;
         }
     }
