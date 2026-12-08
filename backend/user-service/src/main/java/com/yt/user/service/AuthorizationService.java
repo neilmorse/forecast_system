@@ -24,6 +24,15 @@ public class AuthorizationService {
             case "READ_AUDIT":
                 roleAllowed = current.getRoles().contains("SYSTEM_ADMIN") || current.getRoles().contains("AUDITOR");
                 break;
+            case "LEAD_REVIEW":
+                roleAllowed = current.getRoles().contains("PROGRAM_LEAD");
+                break;
+            case "TEACHER_EDIT":
+                roleAllowed = current.getRoles().contains("TEACHER");
+                break;
+            case "CAMPUS_READ":
+                roleAllowed = !current.getRoles().isEmpty();
+                break;
             case "TEACHING_ANALYSIS":
                 roleAllowed = current.getRoles().contains("TEACHER") || current.getRoles().contains("PROGRAM_LEAD");
                 break;

@@ -89,7 +89,7 @@ public class PublicationQueryService {
                 .collect(Collectors.toMap(policy -> policy.sourceId, Function.identity()));
     }
 
-    boolean isVisible(long scopeId, long publicationId, Map<Long, DisplayPolicy> policies) {
+    public boolean isVisible(long scopeId, long publicationId, Map<Long, DisplayPolicy> policies) {
         return publications.findPublication(scopeId, publicationId).flatMap(publication -> project(publication, policies)).isPresent();
     }
 

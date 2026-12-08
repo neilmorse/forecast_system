@@ -63,6 +63,13 @@ public class PublicRoutes {
                         .filters(filters -> filters.filter(authenticated)).uri("lb://user-service"))
                 .route("publication-classification", r -> r.method(GET, PUT).and().path(false, PUBLICATIONS + "/{id:[1-9][0-9]*}/classification")
                         .filters(filters -> filters.filter(authenticated)).uri(DATA_SERVICE))
+                .route("course-report-read", r -> r.method(GET).and().path(false,SCOPE+"/suggestions",SCOPE+"/course-drafts",SCOPE+"/courses",
+                        SCOPE+"/course-audit",SCOPE+"/reports",SCOPE+"/reports/export",SCOPE+"/reports/{id:[1-9][0-9]*}/pdf")
+                        .filters(filters -> filters.filter(authenticated)).uri(DATA_SERVICE))
+                .route("suggestion-report-create", r -> r.method(POST).and().path(false,SCOPE+"/suggestions",SCOPE+"/reports")
+                        .filters(filters -> filters.filter(authenticated)).uri(DATA_SERVICE))
+                .route("course-report-update", r -> r.method(PUT).and().path(false,SCOPE+"/suggestions/{id:[1-9][0-9]*}",SCOPE+"/course-drafts/{id:[1-9][0-9]*}",SCOPE+"/reports/{id:[1-9][0-9]*}")
+                        .filters(filters -> filters.filter(authenticated)).uri(DATA_SERVICE))
                 .route("model-config", r -> r.method(GET, PUT).and().path(false, SCOPE + "/model-config")
                         .filters(filters -> filters.filter(authenticated)).uri(DATA_SERVICE))
                 .route("analysis-tasks", r -> r.method(GET, POST).and().path(false, SCOPE + "/analysis-tasks")

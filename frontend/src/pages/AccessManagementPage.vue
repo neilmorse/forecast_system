@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useWorkflow } from './workflows/useWorkflow'
 import ModelAndSources from '../components/ModelAndSources.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -16,6 +17,12 @@ const roles: Record<string, string> = { SYSTEM_ADMIN: '系统管理员', AUDITOR
 const accounts = ref<Account[]>([])
 const events = ref<Event[]>([])
 const businessEvents = ref<{id:string;actorId:string;entityId:string;action:string;version:string;occurredAt:string}[]>([])
+interface CourseEvent { id:string; actorId:string; entity:string; entityId:string; action:string; version:string; reason:string; occurredAt:string }
+const courseAudit = useWorkflow<CourseEvent>('course-audit')
+const { rows: courseEvents, loading: loadingCourses, error: courseError, refresh: refreshCourses } = courseAudit
+const courseActions: Record<string,string> = {
+  PROPOSE:'提出建议', ACCEPT:'采纳建议', SAVE:'保存草稿', SUBMIT:'提交审批', APPROVE:'批准生效', RETURN:'退回',
+}
 const editing = ref<Account>()
 const revision = ref(0)
 const loading = ref(false)
@@ -100,6 +107,16 @@ async function save() {
       <p v-if="!businessEvents.length && !message">当前范围暂无业务变更。</p>
       <table v-if="businessEvents.length"><thead><tr><th>操作时间</th><th>操作人</th><th>业务操作</th><th>对象</th><th>版本</th></tr></thead>
         <tbody><tr v-for="entry in businessEvents" :key="entry.id"><td>{{ entry.occurredAt }}</td><td>{{ entry.actorId }}</td><td>{{ entry.action }}</td><td>{{ entry.entityId }}</td><td>{{ entry.version }}</td></tr></tbody>
+      </table>
+    </section>
+    <section aria-label="课程审批审计"><h2>课程审批审计</h2>
+      <p v-if="courseError" role="alert">{{ courseError }} <button @click="refreshCourses++">重新查询</button></p>
+      <p v-else-if="loadingCourses">正在查询课程审批记录…</p>
+      <p v-else-if="!courseEvents.length">当前范围暂无课程审批记录。</p>
+      <table v-else><thead><tr><th>操作时间</th><th>操作人</th><th>操作</th><th>对象</th><th>版本</th><th>理由</th></tr></thead>
+        <tbody><tr v-for="entry in courseEvents" :key="entry.id"><td>{{ entry.occurredAt }}</td><td>{{ entry.actorId }}</td>
+          <td>{{ courseActions[entry.action] ?? entry.action }}</td><td>{{ entry.entity === 'SUGGESTION' ? '建议' : '课程草稿' }} {{ entry.entityId }}</td>
+          <td>{{ entry.version }}</td><td>{{ entry.reason }}</td></tr></tbody>
       </table>
     </section>
   </template>

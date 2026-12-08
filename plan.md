@@ -443,3 +443,13 @@ P-AI-01、P-AI-02 使用随页面加载的本地脚本与合成数据。系统�
 模型与课程业务分别使用 ai-service/ai_db 和 curriculum-service/curriculum_db。对外经网关与 data-service 确认当前权限和字段出处，内部调用使用双向 TLS，接收方仅信任 data-service 身份。模型配置仅接受管理员选择的获准模型与 TokEasy HTTPS 端点；运行时从 TOKEASY_API_KEY 读取密钥。模型调用失败时保留任务失败原因。成功结果关联任务发起人、授权范围、输入发布版本、模型配置版本和时间。
 
 模型配置使用 `GET/PUT /api/scopes/{scopeId}/model-config`，PUT 携带旧版本。分析员在岗位证据上通过 `POST /api/scopes/{scopeId}/analysis-tasks` 提交 publicationId 和 requestId，服务端重建允许发送的字段。相同请求返回已有任务，禁止以相同请求标识替换输入。GET 同路径列出本人的历史，依据撤权时隐藏对应结果。真实测试模型为 deepseek-v4.1-flash，获准 origin 为 https://tokeasy.ai。
+
+### AC-36 建议与课程审批契约
+
+教学角色联查岗位时按教学用途投影，专业负责人据可见岗位证据创建专业建议。负责人以 version、决定、理由及可选课程名称裁决建议；采纳且涉及课程时在同一事务生成范围内教师待办。教师首次编辑认领草稿，之后仅认领人可编辑提交。负责人在另一会话审核，退回须填写理由，批准时比较草稿基于的课程版本并写入生效版本。GET 读取授权范围的建议、草稿或生效版本，POST 创建建议，PUT 使用版本及动作，过期或状态冲突返回 409，越权返回 403。
+
+### AC-37 报告发布与导出契约
+
+分析员编制自己的草稿并提审，专业负责人退回或批准发布。已授权范围内的校内用户读取发布稿，PDF 下载端点再次校验角色、范围和发布状态。校内成果台账导出已发布记录。每次写入在业务事务中记录操作人、动作、原因、版本与 UTC 时间。
+
+范围资源为 `suggestions`、`course-drafts`、`courses`、`course-audit` 和 `reports`。草稿与报告的 PUT 以资源 ID 寻址，成功回执包含新版本。GET `reports/{id}/pdf` 返回已发布稿或 404，GET `reports/export` 返回本范围的 UTF-8 CSV。课程记录保存在 curriculum_db，报告与报告审计保存在 data_db。[运行说明与逐页验收](deploy/workspace-acceptance.md)

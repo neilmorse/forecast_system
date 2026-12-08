@@ -38,6 +38,18 @@ export function createAppRouter(pinia: Pinia, history: RouterHistory = createWeb
         component: () => import('../pages/DashboardPage.vue'), meta: { requiresSession: true },
       },
       {
+        path: `${scopePath}/advice`, name: 'advice', component: () => import('../pages/workflows/SuggestionsPage.vue'),
+        meta: { requiresSession: true, requiresTeaching: true },
+      },
+      {
+        path: `${scopePath}/courses`, name: 'courses', component: () => import('../pages/workflows/CoursesPage.vue'),
+        meta: { requiresSession: true, requiresTeaching: true },
+      },
+      {
+        path: `${scopePath}/reports`, name: 'reports', component: () => import('../pages/workflows/ReportsPage.vue'),
+        meta: { requiresSession: true, requiresCampus: true },
+      },
+      {
         path: `${scopePath}/management`, name: 'management',
         component: () => import('../pages/AccessManagementPage.vue'), meta: { requiresSession: true, requiresManagement: true },
       },
@@ -82,7 +94,9 @@ export function createAppRouter(pinia: Pinia, history: RouterHistory = createWeb
 
     const scope = authorizedScope(session.session, to.params.scopeId)
     if (scope === undefined) return loginLocation(to.fullPath, 'scope-denied')
-    if ((to.meta.requiresManagement && !session.session?.roles.some(role => ['SYSTEM_ADMIN','AUDITOR'].includes(role)))
+    if ((to.meta.requiresTeaching && !session.session?.roles.some(role=>['TEACHER','PROGRAM_LEAD'].includes(role)))
+        || (to.meta.requiresCampus && !session.session?.roles.length)
+        || (to.meta.requiresManagement && !session.session?.roles.some(role => ['SYSTEM_ADMIN','AUDITOR'].includes(role)))
         || (to.meta.requiresAnalyst && !session.canImport) || (to.meta.requiresAnalysis && !session.canAnalyze)) {
       return { name: 'dashboard', params: { scopeId: scope.id } }
     }

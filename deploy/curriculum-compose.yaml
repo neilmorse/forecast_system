@@ -1,0 +1,40 @@
+services:
+  mysql:
+    environment:
+      CURRICULUM_DB_PASSWORD: ${CURRICULUM_DB_PASSWORD:?set CURRICULUM_DB_PASSWORD}
+    volumes:
+      - ./mysql/init-curriculum.sh:/docker-entrypoint-initdb.d/30-curriculum.sh:ro
+  data-service:
+    volumes:
+      - type: bind
+        source: ${REPORT_FONT_HOST_FILE:?set REPORT_FONT_HOST_FILE}
+        target: /run/fonts/report.ttf
+        read_only: true
+        bind: {create_host_path: false}
+  curriculum-service:
+    image: eclipse-temurin:8-jre-jammy
+    command: [java, -jar, /app/service.jar]
+    networks: [backend]
+    volumes:
+      - ../backend/curriculum-service/target/curriculum-service.jar:/app/service.jar:ro
+    environment:
+      DB_PASSWORD: ${CURRICULUM_DB_PASSWORD:?set CURRICULUM_DB_PASSWORD}
+      NACOS_USERNAME: ${NACOS_USERNAME:?set NACOS_USERNAME}
+      NACOS_PASSWORD: ${NACOS_PASSWORD:?set NACOS_PASSWORD}
+      NACOS_GROUP: ${NACOS_GROUP:-DEFAULT_GROUP}
+      SERVICE_KEY_STORE: /run/secrets/curriculum-identity
+      SERVICE_KEY_PASSWORD: ${BUSINESS_TLS_PASSWORD:?set BUSINESS_TLS_PASSWORD}
+      DATA_PEER_TRUST_STORE: /run/secrets/data-peer
+      DATA_PEER_TRUST_PASSWORD: ${BUSINESS_TLS_PASSWORD:?set BUSINESS_TLS_PASSWORD}
+    secrets: [curriculum-identity, data-peer]
+    depends_on:
+      mysql: {condition: service_healthy}
+      nacos: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, curl, -fsS, http://localhost:8080/actuator/health/readiness]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+secrets:
+  curriculum-identity:
+    file: ${BUSINESS_TLS_DIR:?set BUSINESS_TLS_DIR}/curriculum-service.p12
