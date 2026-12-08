@@ -72,7 +72,7 @@ public class PublicRoutes {
                 .route("submit", r -> r.method(POST).and().path(false, IMPORT_BATCH + "/submit")
                         .filters(filters -> filters.filter(authenticated)).uri(DATA_SERVICE))
                 .route("recruitment-publications", r -> r.method(GET).and().path(false,
-                        PUBLICATIONS, PUBLICATIONS + "/{publicationId:[1-9][0-9]*}")
+                        SCOPE + "/teaching-analysis", SCOPE + "/industry-analysis", PUBLICATIONS, PUBLICATIONS + "/{publicationId:[1-9][0-9]*}")
                         .filters(filters -> filters.filter(authenticated)).uri(DATA_SERVICE))
                 .build();
     }

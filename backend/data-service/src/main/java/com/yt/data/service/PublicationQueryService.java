@@ -57,17 +57,22 @@ public class PublicationQueryService {
             return new Page<>(Collections.emptyList(), page, size, total);
         }
         List<Long> ids = publications.findVisibleIds(scopeId, offset, size);
+        return new Page<>(projectPage(scopeId, ids, allowed, true), page, size, total);
+    }
+
+    List<PublicationProjection> projectPage(long scopeId, List<Long> ids, Map<Long, DisplayPolicy> allowed, boolean requireVisible) {
         Map<Long, List<Evidence>> evidence = publications.findPageEvidence(scopeId, ids).stream()
                 .collect(Collectors.groupingBy(item -> item.publicationId));
         Map<Long, List<FieldSource>> sources = publications.findPageFieldSources(scopeId, ids).stream()
                 .collect(Collectors.groupingBy(item -> item.publicationId));
         List<PublicationProjection> items = new ArrayList<>();
         for (Publication publication : publications.findPagePublications(scopeId, ids)) {
-            items.add(project(publication, allowed, evidence.getOrDefault(publication.id, Collections.emptyList()),
-                    sources.getOrDefault(publication.id, Collections.emptyList()))
-                    .orElseThrow(() -> new IllegalStateException("分页可见性与招聘发布投影不一致")));
+            Optional<PublicationProjection> projected = project(publication, allowed, evidence.getOrDefault(publication.id, Collections.emptyList()),
+                    sources.getOrDefault(publication.id, Collections.emptyList()));
+            if (requireVisible && !projected.isPresent()) throw new IllegalStateException("分页可见性与招聘发布投影不一致");
+            projected.ifPresent(items::add);
         }
-        return new Page<>(items, page, size, total);
+        return items;
     }
 
     // Implements: [REQ-01] [REQ-02] [AC-02] [AC-24] [AC-25]

@@ -397,6 +397,8 @@ class AuthorizationClientTest {
                 beans.removeBeanDefinition("importQueryService");
                 beans.removeBeanDefinition("publicationController");
                 beans.removeBeanDefinition("publicationQueryService");
+                beans.removeBeanDefinition("industryAnalysisService");
+                beans.removeBeanDefinition("industryAnalysisController");
                 beans.removeBeanDefinition("reviewPreview");
                 beans.removeBeanDefinition("successfulImports");
                 beans.removeBeanDefinition("confirmationService");

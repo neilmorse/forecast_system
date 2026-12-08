@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
+import IndustryAnalysis from '../components/IndustryAnalysis.vue'
 import DashboardSection from '../components/DashboardSection.vue'
 import { importBatchStatusLabel } from '../components/import-labels'
 import { listImportBatches } from '../services/imports'
@@ -33,11 +34,12 @@ async function publications(scope: string, token: string) {
 <template>
   <section>
     <h1>产业数据看板</h1>
+    <IndustryAnalysis v-if="session.canAnalyze" />
     <div v-if="session.canImport" class="overview">
       <DashboardSection title="导入批次" :scope-id="scopeId" :load="batches" destination="import-batches" />
       <DashboardSection title="招聘发布" :scope-id="scopeId" :load="publications" destination="recruitment-publications" />
     </div>
-    <p v-else role="status">当前角色没有已开放的看板指标。</p>
+    <p v-if="!session.canAnalyze" role="status">当前角色没有已开放的看板指标。</p>
   </section>
 </template>
 

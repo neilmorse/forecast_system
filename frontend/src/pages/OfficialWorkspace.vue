@@ -11,9 +11,10 @@ const session = useSessionStore()
 const menuOpen = ref(false)
 const groups = [...new Set(Object.values(routes).map(([, , group]) => group))]
 const destinations = computed<Record<string, string | undefined>>(() => ({
+  analysis: session.canAnalyze ? 'industry-analysis' : undefined,
   dashboard: 'dashboard', imports: session.canImport ? 'import-batches' : undefined,
 }))
-const current = computed(() => route.name === 'dashboard' ? 'dashboard' : 'imports')
+const current = computed(() => route.name === 'dashboard' ? 'dashboard' : route.name === 'industry-analysis' ? 'analysis' : 'imports')
 const roleNames: Record<string, string> = {
   DATA_ANALYST: '数据分析员', PROGRAM_LEAD: '专业负责人', SYSTEM_ADMIN: '系统管理员', AUDITOR: '审计员', TEACHER: '教师',
 }

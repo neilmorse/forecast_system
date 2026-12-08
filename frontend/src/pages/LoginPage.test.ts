@@ -86,15 +86,16 @@ describe('登录页与会话导航', () => {
     fetchMock.mockResolvedValueOnce(Response.json({
       ...loginResponse, session: { ...loginResponse.session, roles: ['TEACHER'], scopes: [scopeA] },
     }))
+    fetchMock.mockResolvedValueOnce(Response.json({ publicationCount: 0, knownHeadcount: '0', missingHeadcountCount: 0, skills: {}, trend: {}, items: [] }))
     await submitCredentials(page)
     await vi.dynamicImportSettled()
     await flushPromises()
     expect(router.currentRoute.value.name).toBe('dashboard')
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/session'])
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/session', `/api/scopes/${scopeA.id}/teaching-analysis?page=1&size=20`])
     expect(page.find('a[href$="/imports"]').exists()).toBe(false)
     await router.push(originalBatch)
     expect(router.currentRoute.value.name).toBe('dashboard')
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/session'])
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/session', `/api/scopes/${scopeA.id}/teaching-analysis?page=1&size=20`])
   })
 
   it('[AC-25] [AC-32] 多范围选定后进入产业数据看板', async () => {
@@ -117,6 +118,7 @@ describe('登录页与会话导航', () => {
   it('[AC-32] 单范围直接进入产业数据看板，展示授权业务总数与暂未开放的模块', async () => {
     const page = await open('/login')
     respondToLogin([scopeA])
+    fetchMock.mockResolvedValueOnce(Response.json({ publicationCount: 0, knownHeadcount: '0', missingHeadcountCount: 0, skills: {}, trend: {}, items: [] }))
     fetchMock.mockResolvedValueOnce(Response.json({ items: [], page: 1, size: 5, total: 14 }))
     fetchMock.mockResolvedValueOnce(Response.json({ items: [], page: 1, size: 5, total: 37 }))
     await submitCredentials(page)

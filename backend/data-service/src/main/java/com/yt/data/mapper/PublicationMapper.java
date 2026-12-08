@@ -70,6 +70,17 @@ public interface PublicationMapper {
 
     String PAGE_IDS = "<foreach collection='ids' item='id' open='(' separator=',' close=')'>#{id}</foreach>";
 
+    @Select("<script>SELECT c.publication_id AS publicationId,c.kind,c.label FROM publication_classification c "
+            + "JOIN recruitment_publication p ON p.scope_id=c.scope_id AND p.id=c.publication_id AND p.record_version=c.record_version "
+            + "WHERE c.scope_id=#{scopeId} AND c.publication_id IN " + PAGE_IDS + " ORDER BY c.label</script>")
+    List<Classification> classifications(@Param("scopeId") long scopeId, @Param("ids") List<Long> ids);
+
+    final class Classification {
+        public long publicationId;
+        public String kind;
+        public String label;
+    }
+
     @Select("<script>SELECT " + PUBLICATION_COLUMNS + " FROM recruitment_publication "
             + "WHERE scope_id=#{scopeId} AND id IN " + PAGE_IDS + " ORDER BY effective_at DESC, id DESC</script>")
     List<Publication> findPagePublications(@Param("scopeId") long scopeId, @Param("ids") List<Long> ids);

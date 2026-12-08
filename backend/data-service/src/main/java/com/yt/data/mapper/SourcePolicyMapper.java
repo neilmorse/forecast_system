@@ -42,6 +42,14 @@ public interface SourcePolicyMapper {
             + "WHERE policy.scope_id = #{scopeId}")
     List<DisplayPolicy> findDisplayPolicies(@Param("scopeId") long scopeId);
 
+    @Select("SELECT policy.source_id AS sourceId,source.name AS sourceChannel, "
+            + "(SELECT COALESCE(JSON_ARRAYAGG(allowed.field_code),JSON_ARRAY()) "
+            + "FROM JSON_TABLE(policy.teaching_fields,'$[*]' COLUMNS(field_code VARCHAR(32) PATH '$')) allowed "
+            + "WHERE allowed.field_code IN ('jobTitle','publishedOn','region','headcount','descriptionExcerpt','skillRequirements') "
+            + "AND JSON_CONTAINS(policy.display_fields, JSON_QUOTE(allowed.field_code))) AS displayFields "
+            + "FROM scope_source_policy policy JOIN source_channel source ON source.id=policy.source_id WHERE policy.scope_id=#{scopeId}")
+    List<DisplayPolicy> teachingPolicies(@Param("scopeId") long scopeId);
+
     // Implements: [REQ-02] [INV-07] [AC-25]. Caller holds the transaction.
     @Select("SELECT scope_id FROM scope_control WHERE scope_id = #{scopeId} FOR UPDATE")
     @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
