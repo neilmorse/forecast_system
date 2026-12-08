@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import brand from './talent/assets/brand.webp'
+import brand from '../workspace/assets/brand.webp'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { HttpError } from '../api/http'
@@ -129,15 +129,15 @@ async function enterScope() {
             </select>
             <button class="btn primary" type="submit">进入范围</button>
           </form>
-          <footer class="login-note">南京工业职业技术大学 · 计算机与软件学院<br>人工智能学院 · 产业人才智库项目组<br><RouterLink :to="{name:'talent-workspace'}">产业人才智库演示</RouterLink></footer>
+          <footer class="login-note">南京工业职业技术大学 · 计算机与软件学院<br>人工智能学院 · 产业人才智库项目组</footer>
         </section>
       </div>
     </div>
   </div>
 </template>
 
-<style scoped src="./talent/talent.css"></style>
-<style scoped src="./talent/assets/icons.css"></style>
+<style scoped src="../workspace/workspace.css"></style>
+<style scoped src="../workspace/assets/icons.css"></style>
 <style scoped>
 .login-art {background:radial-gradient(ellipse at 16% 16%,#154975 0,transparent 25%),linear-gradient(150deg,#10375c,#0b345a 70%,#0e4254)}
 .brand strong,.login-intro h1 {font-family:inherit;font-weight:600}
@@ -146,7 +146,7 @@ async function enterScope() {
 .login-right {background:#f3f6fa}.login-form h2 {line-height:1.5}.login-form > p {margin-bottom:30px}
 .login-help label {display:flex;align-items:center;gap:6px;margin:0}.login-help input {margin:0;min-height:0}.help {color:var(--blue);border:0}
 .inputwrap:focus-within {outline:2px solid #6198bc}.inputwrap input {outline:0;margin:0;background:transparent;min-width:0}
-.login-note {margin-top:14px}.login-note a {color:var(--muted)}.error {color:var(--red)}.login-intro h1 {font-size:40px;line-height:1.25}
+.login-note {margin-top:14px}.error {color:var(--red)}.login-intro h1 {font-size:40px;line-height:1.25}
 @media(min-width:1024px){.login-art{padding:48px}.login-intro{padding:0;max-width:none}.login-school{height:27px;padding:4px 12px;border:1px solid #ffffff26}.login-intro h1{margin:24px 0 16px}.login-intro > p{min-height:84px;line-height:28px;color:#a9c5de}.login-stats{max-width:440px;gap:12px;margin-top:40px}.login-stats > div{height:103px}.login-right{padding:0 24px}}
 @media(max-width:1023px){.login{display:block;min-height:100dvh;background:#f3f6fa}.login-art{display:none}.login-right{min-height:100dvh;padding:32px 24px}}
 </style>

@@ -43,4 +43,4 @@ const visible=computed(()=>rows.value.filter(r=>!filter.value||r.status===filter
     <label>建议标题<input v-model.trim="title" required maxlength="191"></label>
     <label>建议内容<textarea v-model.trim="body" required rows="3" maxlength="12000" /></label>
     <div><button :disabled="busy">创建建议</button></div></form></section></aside></div></div></template>
-<style scoped src="../talent/talent.css"></style><style scoped src="./workflow.css"></style>
+<style scoped src="../../workspace/workspace.css"></style><style scoped src="./workflow.css"></style>

@@ -79,6 +79,8 @@ describe('登录页与会话导航', () => {
     expect(page.find('img[alt="产业人才智库"]').exists()).toBe(true)
     expect(page.get('#session-heading').text()).toBe('欢迎登录')
     expect(page.find('.site-header').exists()).toBe(false)
+    expect(page.find('a[href^="/prototype"]').exists()).toBe(false)
+    expect(router.hasRoute('talent-workspace')).toBe(false)
     expect(page.findAll('.login-stats > div')).toHaveLength(3)
     expect(page.get<HTMLInputElement>('#username').element.value).toBe('')
     expect(page.get<HTMLInputElement>('#password').element.value).toBe('')

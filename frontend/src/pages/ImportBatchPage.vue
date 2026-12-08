@@ -241,6 +241,8 @@ async function submit() {
       <RouterLink v-if="batch.status === 'COMMITTED'" :to="{ name: 'recruitment-publications', params: { scopeId } }">
         查看招聘发布
       </RouterLink>
+      <RouterLink v-if="batch.status === 'REJECTED' && imports.submitConflictCode !== 'PREVIEW_STALE'"
+        :to="{ name: 'import-batches', params: { scopeId } }">重新上传并预览</RouterLink>
       <dl class="counts" aria-label="批次计数">
         <div><dt>{{ terminal ? '生效新增' : '拟新增' }}</dt><dd>{{ batch.counts.insert }}</dd></div>
         <div><dt>{{ terminal ? '生效更新' : '拟更新' }}</dt><dd>{{ batch.counts.update }}</dd></div>
@@ -300,6 +302,8 @@ async function submit() {
                   </dl>
                 </td>
                 <td>
+                  <RouterLink v-if="batch.status === 'COMMITTED' && row.publicationId"
+                    :to="{ name: 'recruitment-publications', params: { scopeId }, query: { publicationId: row.publicationId } }">查看对应招聘发布</RouterLink>
                   <dl v-for="(source, index) in row.sources" :key="index" class="fields">
                     <template v-for="(value, field) in source" :key="field">
                       <dt>{{ importFieldLabel(field) }}</dt><dd>{{ value ?? '未知' }}</dd>

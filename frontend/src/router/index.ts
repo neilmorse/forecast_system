@@ -30,10 +30,6 @@ export function createAppRouter(pinia: Pinia, history: RouterHistory = createWeb
       { path: '/', redirect: { name: 'login' } },
       { path: '/login', name: 'login', component: () => import('../pages/LoginPage.vue') },
       {
-        path: '/prototype/talent', name: 'talent-workspace',
-        component: () => import('../pages/talent/TalentWorkspace.vue'),
-      },
-      {
         path: `${scopePath}/dashboard`, name: 'dashboard',
         component: () => import('../pages/DashboardPage.vue'), meta: { requiresSession: true },
       },
@@ -69,15 +65,10 @@ export function createAppRouter(pinia: Pinia, history: RouterHistory = createWeb
         path: `${scopePath}/recruitment-publications`, name: 'recruitment-publications',
         component: () => import('../pages/PublicationsPage.vue'), meta: { requiresSession: true, requiresAnalyst: true },
       },
-      {
-        path: `/prototype/manual-import${scopePath}`,
-        component: () => import('../pages/manual-import/ManualImportLayout.vue'), meta: { requiresSession: true, requiresAnalyst: true },
-        children: [
-          { path: 'imports', name: 'manual-import-batches', component: () => import('../pages/manual-import/BatchesPage.vue') },
-          { path: 'imports/:batchId(\\d+)', name: 'manual-import-batch', component: () => import('../pages/manual-import/BatchPage.vue') },
-          { path: 'recruitment-publications', name: 'manual-import-publications', component: () => import('../pages/manual-import/PublicationsPage.vue') },
-        ],
-      },
+      // Keep saved import links on the same protected business route.
+      { path: `/prototype/manual-import${scopePath}/imports`, redirect: { name: 'import-batches' } },
+      { path: `/prototype/manual-import${scopePath}/imports/:batchId(\\d+)`, redirect: { name: 'import-batch' } },
+      { path: `/prototype/manual-import${scopePath}/recruitment-publications`, redirect: { name: 'recruitment-publications' } },
       { path: '/:pathMatch(.*)*', redirect: { name: 'login' } },
     ],
   })

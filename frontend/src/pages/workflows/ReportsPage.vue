@@ -55,8 +55,8 @@ async function download(id?:string) {
 <section v-else-if="report" class="panel"><header class="panel-h"><div><h2>报告档案</h2><p>编审与发布记录</p></div></header><dl class="archive pad"><dt>当前状态</dt><dd>{{ statusName[report.status] }}</dd><dt>审核人</dt><dd>{{ report.reviewerId??'待审核' }}</dd><dt>发布时间</dt><dd>{{ report.publishedAt??'待发布' }}</dd></dl><RouterLink v-if="analyst" class="btn new-report" :to="{query:{}}">编制新报告</RouterLink></section>
 </div>
 <section v-if="published.length" class="panel ledger"><header class="panel-h"><div><h2>建设成果台账</h2><p>当前授权范围已发布的报告</p></div></header><div class="ledger-table"><table><thead><tr><th>成果名称</th><th>依据发布编号</th><th>审核人</th><th>版本</th><th>发布日期</th></tr></thead><tbody><tr v-for="r in published" :key="r.id"><td>{{ r.title }}</td><td>{{ r.publicationId }}</td><td>{{ r.reviewerId }}</td><td>V{{ r.version }}</td><td>{{ r.publishedAt?.slice(0,10) }}</td></tr></tbody></table></div></section></div></template>
-<style scoped src="../talent/talent.css"></style>
-<style scoped src="../talent/assets/icons.css"></style>
+<style scoped src="../../workspace/workspace.css"></style>
+<style scoped src="../../workspace/assets/icons.css"></style>
 <style scoped>
 .ledger {margin-top:16px;overflow:hidden}.ledger-table{overflow:auto}.cover {background:radial-gradient(circle at 96% 0%,transparent 0 38%,#74a7c128 38.3% 38.7%,transparent 39%),linear-gradient(135deg,#123650,#155680);color:#f4fbff;display:grid;align-content:space-between;gap:18px;min-height:215px;padding:24px}
 .cover small,.cover span {color:#c5deed;letter-spacing:.09em;font-size:11px}.cover strong{font-size:clamp(18px,1.5vw,26px);line-height:1.45;overflow-wrap:anywhere}.excerpt{color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}

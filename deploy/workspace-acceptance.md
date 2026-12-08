@@ -10,7 +10,7 @@ docker compose start
 docker compose ps
 ```
 
-首次按本机配置创建容器或替换部署产物时执行 `docker compose up -d --wait`。从浏览器打开 [正式登录页](https://localhost:30443/login)。本机使用验收证书。在独立浏览器配置文件或隐私窗口中分别登录分析员、教师、专业负责人。停止联调用 `docker compose stop`，下次启动可回查已有批次、任务和审批。独立演示页面位于 `/prototype/talent`。
+首次按本机配置创建容器或替换部署产物时执行 `docker compose up -d --wait`。从浏览器打开 [正式登录页](https://localhost:30443/login)。本机使用验收证书。在独立浏览器配置文件或隐私窗口中分别登录分析员、教师、专业负责人。停止联调用 `docker compose stop`，下次启动可回查已有批次、任务和审批。离线设计对照见[原型首页](../prototype/index.html)。
 
 新建隔离部署时，先按工程计划准备 JDK 8、前端构建环境、会话签名密钥、服务间证书和四个数据库的独立凭据。构建命令为 `./backend/mvnw -f backend/pom.xml package` 和 `pnpm --dir frontend run build`。将构建好的五份 JAR 和前端 dist 作为固定版本挂载。课程与 AI 的内部证书用 `deploy/prepare-business-tls.sh` 在新目录中生成。设置 `REPORT_FONT_HOST_FILE` 指向支持中文并允许嵌入 PDF 的 TrueType 字体。AI 从 `TOKEASY_API_KEY` 读取运行凭据，管理员在系统管理中选择获准端点和模型。
 

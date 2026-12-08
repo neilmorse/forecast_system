@@ -157,7 +157,7 @@ async function save() {
   </div></template></div>
 </template>
 
-<style scoped src="./talent/talent.css"></style>
+<style scoped src="../workspace/workspace.css"></style>
 <style scoped>
 .management,.audits {display:grid;gap:16px;min-width:0}.management .page-head {margin:0}
 .account-layout {display:grid;grid-template-columns:minmax(0,2.2fr) minmax(230px,1fr);gap:16px;align-items:start}

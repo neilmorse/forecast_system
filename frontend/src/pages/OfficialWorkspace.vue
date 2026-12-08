@@ -2,8 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useSessionStore } from '../stores/session'
-import { routes } from './talent/navigation'
-import brandImage from './talent/assets/brand.webp'
+import { routes } from '../workspace/navigation'
+import brandImage from '../workspace/assets/brand.webp'
 
 defineProps<{ scope: { id: string; label: string } }>()
 const route = useRoute()
@@ -88,8 +88,8 @@ watch(() => route.fullPath, () => { menuOpen.value = false })
   </div>
 </template>
 
-<style scoped src="./talent/talent.css"></style>
-<style scoped src="./talent/assets/icons.css"></style>
+<style scoped src="../workspace/workspace.css"></style>
+<style scoped src="../workspace/assets/icons.css"></style>
 <style scoped>
 .unavailable { color: #adbfce; }
 .unavailable:hover { background: transparent; }

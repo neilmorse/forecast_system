@@ -126,8 +126,8 @@ const cards = computed(() => props.result ? [
     </template>
   </div>
 </template>
-<style scoped src="../pages/talent/talent.css"></style>
-<style scoped src="../pages/talent/assets/icons.css"></style>
+<style scoped src="../workspace/workspace.css"></style>
+<style scoped src="../workspace/assets/icons.css"></style>
 <style scoped>
 .table-wrap {overflow:auto;} .mini {min-width:0;overflow-wrap:anywhere;} .brief {max-width:min(460px,90vw);border:1px solid var(--line);border-radius:8px;padding:24px;color:var(--ink);} .brief p {margin:16px 0;} .unknown-track {background:repeating-linear-gradient(135deg,#dce6ec 0 4px,#f5f8fa 4px 8px);} .filterbar input { width:9em; margin:0; padding:4px 7px; font-size:12px; }
 .filterbar input[type=month] { width:11em; }

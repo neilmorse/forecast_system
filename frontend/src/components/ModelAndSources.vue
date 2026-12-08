@@ -70,7 +70,7 @@ async function save(policy?:Policy) {
     </form>
   </section>
 </template>
-<style scoped src="../pages/talent/talent.css"></style>
+<style scoped src="../workspace/workspace.css"></style>
 <style scoped>
 section { background:white; border-radius:6px; border:1px solid var(--line); }
 summary, button { cursor:pointer; } details,form { padding:16px; } summary { font-weight:600; } form { display:grid;gap:14px;justify-items:start } form label {display:grid;gap:4px;width:min(100%,520px)} form input {padding:8px;border-radius:4px;border:1px solid var(--line)} button {padding:7px 14px;background:var(--blue);color:white;border:0;border-radius:4px} label { display:inline-block; margin:4px 10px 4px 0; }

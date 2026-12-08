@@ -212,8 +212,8 @@ async function upload() {
   </div>
 </template>
 
-<style scoped src="./talent/talent.css"></style>
-<style scoped src="./talent/assets/icons.css"></style>
+<style scoped src="../workspace/workspace.css"></style>
+<style scoped src="../workspace/assets/icons.css"></style>
 <style scoped>
 .steps {display:flex;list-style:none;gap:8px;margin:0 0 16px;padding:14px 18px;border:1px solid var(--line);border-radius:6px;background:white;flex-wrap:wrap}
 .steps li {display:flex;align-items:center;gap:8px;flex:1;color:var(--muted);white-space:nowrap}.steps li:not(:last-child):after {content:'';height:1px;background:var(--line);flex:1}

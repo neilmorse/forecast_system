@@ -38,4 +38,4 @@ const metrics=computed(()=>[
 </template></article></section>
 
 </div></template>
-<style scoped src="../talent/talent.css"></style><style scoped src="./workflow.css"></style>
+<style scoped src="../../workspace/workspace.css"></style><style scoped src="./workflow.css"></style>

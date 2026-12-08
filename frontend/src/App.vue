@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import OfficialWorkspace from './pages/OfficialWorkspace.vue'
 import { computed, watch } from 'vue'
-import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import { RouterView, useRoute, useRouter } from 'vue-router'
 import { authorizedScope, loginLocation } from './router'
 import { useSessionStore } from './stores/session'
 
@@ -19,19 +19,11 @@ watch([() => session.isAuthenticated, currentScope], async ([authenticated, scop
 </script>
 
 <template>
-  <RouterView v-if="route.name === 'talent-workspace'" />
-  <main v-else-if="route.name === 'login'" class="login-entry"><RouterView /></main>
+  <main v-if="route.name === 'login'" class="login-entry"><RouterView /></main>
   <OfficialWorkspace v-else-if="route.meta.requiresSession && currentScope" :scope="currentScope">
     <RouterView />
   </OfficialWorkspace>
-  <div v-else-if="!route.meta.requiresSession">
-    <header class="site-header">
-      <RouterLink :to="{ name: 'login' }" class="brand">人才智库系统</RouterLink>
-    </header>
-    <main>
-      <RouterView />
-    </main>
-  </div>
+
 </template>
 
 <style>
@@ -43,19 +35,5 @@ body {
   font: 1rem/1.5 system-ui, sans-serif;
 }
 
-.site-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: .75rem 1.5rem;
-  padding: 1rem clamp(1rem, 5vw, 3rem);
-  border-bottom: 1px solid #dbe3ea;
-  background: #fff;
-}
-
-.login-entry {padding:0}
-.site-header a { color: #155562; }
-.brand { font-weight: 700; text-decoration: none; }
 main { padding: 0 clamp(1rem, 5vw, 3rem); }
 </style>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { HttpError } from '../api/http'
 import type { Page } from '../api/types/page'
@@ -21,7 +21,25 @@ const page = computed(() => {
   const number = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : 1
   return Number.isSafeInteger(number) && number > 0 ? number : 1
 })
-const selectedId = ref<string>()
+const selectedId = computed(() => {
+  const id = route.query.publicationId
+  return typeof id === 'string' && /^\d+$/.test(id) ? id : undefined
+})
+const records = useTemplateRef<HTMLUListElement>('records')
+const title = useTemplateRef<HTMLHeadingElement>('title')
+const detailTitle = useTemplateRef<HTMLHeadingElement>('detailTitle')
+watch(detailTitle, heading => heading?.focus(), { flush: 'post' })
+
+async function select(id?: string) {
+  const previous = selectedId.value
+  await router.replace({ query: { ...route.query, publicationId: id }, hash: route.hash })
+  if (!id && previous) {
+    await nextTick()
+    const trigger = records.value?.querySelector<HTMLButtonElement>(`button[data-publication-id="${previous}"]`)
+    const target = trigger ?? title.value
+    target?.focus()
+  }
+}
 const listRetry = ref(0)
 const detailRetry = ref(0)
 const list = shallowRef<RequestState<Page<PublicationView>>>()
@@ -46,7 +64,6 @@ const failure = computed(() => {
 // Implements: [AC-02] [AC-25]. A page, scope or session change clears the previous results.
 watch([scopeId, page, () => session.accessToken, listRetry], async ([scope, currentPage, token], _, onCleanup) => {
   list.value = undefined
-  selectedId.value = undefined
   if (scope === undefined || token === undefined) return
   let current = true
   onCleanup(() => { current = false })
@@ -62,10 +79,9 @@ watch([scopeId, page, () => session.accessToken, listRetry], async ([scope, curr
 }, { immediate: true })
 
 // Implements: [AC-02] [AC-24] [AC-25] [INV-01]. Only the current authorized detail can supply evidence.
-watch([selectedId, detailRetry], async ([id], _, onCleanup) => {
+const visibleDetailId = computed(() => list.value?.status === 'succeeded' ? selectedId.value : undefined)
+watch([visibleDetailId, scopeId, () => session.accessToken, detailRetry], async ([id, scope, token], _, onCleanup) => {
   detail.value = undefined
-  const scope = scopeId.value
-  const token = session.accessToken
   if (id === undefined || scope === undefined || token === undefined) return
   let current = true
   onCleanup(() => { current = false })
@@ -78,7 +94,7 @@ watch([selectedId, detailRetry], async ([id], _, onCleanup) => {
     if (error instanceof HttpError && error.status === 401) session.invalidateSession(token)
     if (error instanceof HttpError && error.status === 403) {
       list.value = { status: 'failed', error }
-      selectedId.value = undefined
+      await select()
       return
     }
     if (error instanceof HttpError && error.status === 404 && list.value?.status === 'succeeded') {
@@ -87,12 +103,12 @@ watch([selectedId, detailRetry], async ([id], _, onCleanup) => {
     }
     detail.value = { status: 'failed', error }
   }
-})
+}, { immediate: true })
 
 async function changePage(next: number) {
   await router.push({
     name: 'recruitment-publications', params: { scopeId: scopeId.value },
-    query: { ...route.query, page: next === 1 ? undefined : String(next) },
+    query: { ...route.query, publicationId: undefined, page: next === 1 ? undefined : String(next) },
   })
 }
 </script>
@@ -100,7 +116,7 @@ async function changePage(next: number) {
 <template>
   <section class="publications" aria-labelledby="publications-heading">
     <RouterLink :to="{ name: 'import-batches', params: { scopeId } }">返回批次列表</RouterLink>
-    <h1 id="publications-heading">招聘发布</h1>
+    <h1 id="publications-heading" ref="title" tabindex="-1">招聘发布</h1>
 
     <div v-if="failure" class="notice">
       <div role="alert">
@@ -116,13 +132,13 @@ async function changePage(next: number) {
 
     <p v-if="list?.status === 'loading'" role="status">正在加载招聘发布…</p>
     <div v-else-if="list?.status === 'succeeded'" class="panel">
-      <ul v-if="list.data.items.length" class="publication-list">
+      <ul v-if="list.data.items.length" class="publication-list" ref="records">
         <li v-for="publication in list.data.items" :key="publication.id">
           <h2>{{ publication.fields.jobTitle ?? publication.fields.companyName ?? `招聘发布 ${publication.id}` }}</h2>
           <p v-if="publication.fields.jobTitle && publication.fields.companyName">{{ publication.fields.companyName }}</p>
           <button type="button" :aria-expanded="selectedId === publication.id"
             :aria-label="`查看详情：${publication.fields.jobTitle ?? publication.fields.companyName ?? publication.id}`"
-            @click="selectedId = selectedId === publication.id ? undefined : publication.id">查看详情</button>
+            :data-publication-id="publication.id" @click="select(selectedId === publication.id ? undefined : publication.id)">查看详情</button>
         </li>
       </ul>
       <p v-else-if="!failure" role="status">{{ list.data.total === 0 ? '暂无招聘发布。' : '当前页没有招聘发布。' }}</p>
@@ -135,7 +151,8 @@ async function changePage(next: number) {
 
     <p v-if="detail?.status === 'loading'" role="status">正在加载招聘发布详情…</p>
     <section v-else-if="detail?.status === 'succeeded'" class="panel" aria-labelledby="publication-detail-heading">
-      <h2 id="publication-detail-heading">招聘发布详情</h2>
+      <h2 id="publication-detail-heading" ref="detailTitle" tabindex="-1">招聘发布详情</h2>
+      <button type="button" @click="select()">收起详情</button>
       <dl>
         <template v-for="(value, field) in detail.data.fields" :key="field">
           <dt>{{ importFieldLabel(field) }}</dt><dd>{{ value ?? '未知' }}</dd>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watchEffect } from 'vue'
-import Chart from '../pages/talent/assets/chart.js'
+import Chart from '../workspace/assets/chart.js'
 
 const props = defineProps<{ points: [string, number][]; label: string; compact?: boolean; bars?: boolean; series?: {name:string; color:string; values:number[]}[] }>()
 const canvas = ref<HTMLCanvasElement>()

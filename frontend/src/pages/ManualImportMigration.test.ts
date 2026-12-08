@@ -18,7 +18,7 @@ const api = `/api${scope}/import-batches`
 const publications = `/api${scope}/recruitment-publications`
 const pageOf = (items: unknown[]) => ({ items, page: 1, size: 20, total: items.length })
 
-describe('人工导入隔离入口', () => {
+describe('人工导入旧链接进入正式工作区', () => {
   let pinia: ReturnType<typeof createPinia>
   let router: ReturnType<typeof createAppRouter>
   let fetchMock: ReturnType<typeof mockFetch>
@@ -66,7 +66,7 @@ describe('人工导入隔离入口', () => {
     await open(`${prefix}/imports`, false)
 
     expect(router.currentRoute.value.path).toBe('/login')
-    expect(router.currentRoute.value.query.redirect).toBe(`${prefix}/imports`)
+    expect(router.currentRoute.value.query.redirect).toBe(`${scope}/imports`)
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
@@ -90,7 +90,7 @@ describe('人工导入隔离入口', () => {
 
     const upload = fetchMock.mock.calls.find(([url, options]) => url === api && options?.method === 'POST')
     expect((upload?.[1]?.body as FormData).get('file')).toBe(file)
-    expect(router.currentRoute.value.path).toBe(`${prefix}/imports/${batch.ready.id}`)
+    expect(router.currentRoute.value.path).toBe(`${scope}/imports/${batch.ready.id}`)
     expect(page.text()).toContain('可提交')
     expect(page.text()).toContain('未知')
   })
@@ -118,11 +118,41 @@ describe('人工导入隔离入口', () => {
     await page.get('form').trigger('submit')
     await settle()
 
-    expect(router.currentRoute.value.path).toBe(`${prefix}/imports/${rejected.id}`)
+    expect(router.currentRoute.value.path).toBe(`${scope}/imports/${rejected.id}`)
     expect(page.text()).toContain('整批退回')
     expect(page.text()).toContain('第 8 行')
     expect(page.text()).toContain('字段 招聘人数')
     expect(page.text()).toContain('重新上传并预览')
+  })
+
+  it('[AC-02][AC-25] 旧批次书签保留范围、批次、页码和锚点', async () => {
+    const suffix = `/imports/${batch.ready.id}?page=2#rows`
+    await open(prefix + suffix, false)
+    expect(router.currentRoute.value.query.redirect).toBe(scope + suffix)
+  })
+
+  it('[AC-24] 旧发布书签打开正式页的获准出处', async () => {
+    fetchMock.mockImplementation(async url => {
+      if (url === `${publications}?page=1&size=20`) return Response.json(pageOf([publication.unknown]))
+      if (url === `${publications}/${publication.unknown.id}`) return Response.json(publication.unknown)
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    const suffix = `/recruitment-publications?publicationId=${publication.unknown.id}`
+    const page = await open(prefix + suffix)
+    expect(router.currentRoute.value.fullPath).toBe(scope + suffix)
+    expect(page.get('[aria-labelledby="publication-detail-heading"]').text()).toContain('未知')
+  })
+
+  it('[AC-02] 旧批次书签在正式批次行提供对应发布的出处链接', async () => {
+    fetchMock.mockImplementation(async url => {
+      if (url === `${api}/${batch.committed.id}`) return Response.json(batch.committed)
+      if (url === `${api}/${batch.committed.id}/rows?page=1&size=20`) {
+        return Response.json(pageOf([{ ...rows.items[0], publicationId: publication.unknown.id }]))
+      }
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    const page = await open(`${prefix}/imports/${batch.committed.id}`)
+    expect(page.get('tbody a').attributes('href')).toBe(`${scope}/recruitment-publications?publicationId=${publication.unknown.id}`)
   })
 
   it('[AC-02][AC-24] 真实发布详情加载后聚焦标题，收起回到原按钮', async () => {
@@ -133,11 +163,12 @@ describe('人工导入隔离入口', () => {
       throw new Error(`Unexpected request: ${url}`)
     })
     const page = await open(`${prefix}/recruitment-publications`)
+    expect(router.currentRoute.value.path).toBe(`${scope}/recruitment-publications`)
     const trigger = page.get('main button[aria-expanded="false"]')
     await trigger.trigger('click')
     await settle()
 
-    const detail = page.get('section[aria-labelledby="manual-publication-detail"]')
+    const detail = page.get('section[aria-labelledby="publication-detail-heading"]')
     expect(detail.text()).toContain('未知')
     expect(document.activeElement).toBe(detail.get('h2').element)
     await detail.get('button').trigger('click')

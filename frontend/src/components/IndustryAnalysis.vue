@@ -105,8 +105,8 @@ watch([() => route.params.scopeId, () => route.query.month, () => route.query.re
   </section>
 </template>
 
-<style scoped src="../pages/talent/talent.css"></style>
-<style scoped src="../pages/talent/assets/icons.css"></style>
+<style scoped src="../workspace/workspace.css"></style>
+<style scoped src="../workspace/assets/icons.css"></style>
 <style scoped>
 .filterbar input {width:10em; padding:5px 8px;margin:0}
 .kpi-value {flex-wrap:wrap;} .kpi-value strong.wide {overflow-wrap:anywhere;font-size:clamp(16px,1.4vw,24px)}
