@@ -1,6 +1,10 @@
 # 产业人才智库独立原型验收
 
-本轮验收对象为 [独立原型入口](prototype/index.html)。八个页面使用同一组 A–G 合成招聘数据，权限按项目五种角色演示。
+**原型演示通过**。记录对应提交 `2ca239d` 的[独立原型](prototype/index.html)，覆盖下文列出的浏览器操作。登录、导入、课程审批和 AI 分析在本地会话内模拟。导入可选 A–G 合成样例，招聘 AI 分析限于演示授权的 A、E 来源。截图和视口测量文件保存在验收电脑上。[原型交接](prototype-manifest.md#当前版本)
+
+正式 Vue 的接入状态见[接口对照](prototype-interface-review.md)。正式端到端验收按场景确认，已有结果见[旧版人工导入迁移记录](prototype-migration-report.md#8-验证与回归)。新版下载文件与正式模板的差异、同批冲突和过期预览的复核结果见[原型限制](prototype-interface-review.md#已有接口能力与原型演示的差异)。
+
+2026-12-05 文档更新时，在仓库根目录运行 `PW_BROWSER_CHANNEL=chrome node --test prototype/tests/*.test.cjs prototype/tests/ai-browser.cjs`，8 项通过。浏览器用例在 Chrome 157 离线直开磁盘文件，记录到 0 个页面 HTTP(S) 请求。以下逐页对照与交互记录来自此前的原型验收。
 
 ## 视觉对照
 

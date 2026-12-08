@@ -1,3 +1,5 @@
+> **旧版人工导入调整记录** · 本文的 CHG-01、CHG-02 和验证结论适用于旧版四页原型。新版见[当前原型交接](prototype-manifest.md#当前版本)。
+
 # 人工导入原型调整结果
 
 **DONE_WITH_CONCERNS** `[已确认]` `CHG-01` 和 `CHG-02` 已实施，均通过核心浏览器验证并记为 `Completed`。隔离沙箱的网关就绪探针返回 `503`，实际 HTTPS 登录、授权复核和注销分别通过 `200`、`200`、`204` 验证。
@@ -8,7 +10,7 @@
 
 ## 2. 目标 CHG 与批准证据
 
-`[已确认]` 用户回复 “Please implement the plan.”，批准了已列明的 `CHG-01` 文件区和批次概要提示、`CHG-02` 同页详情焦点调整。此前反馈报告的 `WRITTEN` 状态对应报告保存授权。 [候选范围与历史批准记录](/home/neil/Projects/forcast_system/prototype-feedback.md:69)
+`[已确认]` 用户回复 “Please implement the plan.”，批准了已列明的 `CHG-01` 文件区和批次概要提示、`CHG-02` 同页详情焦点调整。此前反馈报告的 `WRITTEN` 状态对应报告保存授权。 [候选范围与历史批准记录](prototype-feedback.md#7-候选-chg)
 
 ## 3. 影响分析
 
@@ -29,7 +31,7 @@
 ## 6. SCR、FLOW、STATE、PD、AC 追踪
 
 - `[已确认]` `FB-07 → CHG-01 → SCR-02/03 → FLOW-02/03`。步骤提示由现有状态推导，恢复沿用现有动作，以 `BV-02–08/11–14` 取证。 [批次步骤实现](/home/neil/Projects/forcast_system/prototype/manual-import/index.html:911)
-- `[已确认]` `FB-08 / BV-14 → CHG-02 → SCR-04 → FLOW-04`。焦点验收依据 `PD-04`，以 `BV-02/09` 回归未知值、获准字段和出处。`FIND-*` 为 `N/A`，反馈报告无对应评估编号。 [详情标题实现](/home/neil/Projects/forcast_system/prototype/manual-import/index.html:964) · [反馈追踪](/home/neil/Projects/forcast_system/prototype-feedback.md:41)
+- `[已确认]` `FB-08 / BV-14 → CHG-02 → SCR-04 → FLOW-04`。焦点验收依据 `PD-04`，以 `BV-02/09` 回归未知值、获准字段和出处。`FIND-*` 为 `N/A`，反馈报告无对应评估编号。 [详情标题实现](/home/neil/Projects/forcast_system/prototype/manual-import/index.html:964) · [反馈追踪](prototype-feedback.md#4-追踪矩阵)
 
 ## 7. 验证与回归
 
@@ -43,7 +45,7 @@
 
 ## 9. Mock 与验证边界
 
-`[已确认]` 沙箱使用现有本机镜像、JAR、localhost 证书和合成账号。会话走真实同源接口，导入校验、提交和出处使用原型的合成数据与内存状态。`STATE-18` 仅在隔离浏览器阻断该次复核。`AC-24` 取证覆盖页面、DOM 和无障碍树，正式留存由系统验收覆盖。 [原型模拟边界](/home/neil/Projects/forcast_system/prototype-manifest.md:71)
+`[已确认]` 沙箱使用现有本机镜像、JAR、localhost 证书和合成账号。会话走真实同源接口，导入校验、提交和出处使用原型的合成数据与内存状态。`STATE-18` 仅在隔离浏览器阻断该次复核。`AC-24` 取证覆盖页面、DOM 和无障碍树，正式留存由系统验收覆盖。 [原型模拟边界](prototype-manifest.md#mock--模拟--外部依赖替代)
 
 ## 10. CHG 最终状态
 

@@ -1,3 +1,5 @@
+> **旧版人工导入评审记录** · 本文的反馈、候选变更和审批状态适用于旧版四页原型。新版见[当前原型交接](prototype-manifest.md#当前版本)。
+
 # `prototype-feedback.md` · 人工导入原型
 
 ## 1. 反馈归纳快照
@@ -5,10 +7,10 @@
 | 项目 | 记录 |
 |---|---|
 | 模式与目标 | [已确认] `执行修改`，本阶段只读。目标为 `/home/neil/Projects/forcast_system/prototype-feedback.md`。写入状态为 `WRITTEN`。 |
-| 轮次与来源 | [已确认] 2026-12-04（Asia/Shanghai）展示后审阅。用户提供 7 张静态参考图，AI 审阅员依据图片、原型源码及展示证据补充 8 条反馈。15:23–15:32 的现场反馈仍为 0 条。 [展示快照](/home/neil/Projects/forcast_system/showcase-report.md:5) · [现场反馈记录](/home/neil/Projects/forcast_system/showcase-report.md:63) |
+| 轮次与来源 | [已确认] 2026-12-04（Asia/Shanghai）展示后审阅。用户提供 7 张静态参考图，AI 审阅员依据图片、原型源码及展示证据补充 8 条反馈。15:23–15:32 的现场反馈仍为 0 条。 [展示快照](showcase-report.md#展示快照) · [现场反馈记录](showcase-report.md#原始反馈) |
 | 对照版本 | [已确认] `main@b5386fe`，含既有工作树改动。原型 HTML 的 SHA-256 仍以 `e0313b50d4d0` 开头，与原型创建阶段的浏览器记录一致。 [原型源码](/home/neil/Projects/forcast_system/prototype/manual-import/index.html) · [浏览器记录](/home/neil/.codex/visualizations/2026/12/04/01a23fd0-ba41-7601-8bc2-d4b3625d2e53/browser-evidence.json) |
-| 追踪范围 | [已确认] 当期人工导入 `SCN-01 / REQ-01、02`，覆盖 `SCR-01–04`、`FLOW-01–04`、`STATE-01–18`、`AC-02` 及 `AC-18–26`。 [原型简报](/home/neil/Projects/forcast_system/prototype-brief.md:81) · [原型计划](/home/neil/Projects/forcast_system/prototype-plan.md:109) |
-| 依据与证据边界 | [观察] 本轮完成静态图像对照、源码与 SDD 核对，引用已有浏览器实测。参考图的交互、移动端表现、键盘和对比度未实测。`AC-24` 的原型证据限于展示侧。未发现本项目的 `FIND-*` 或既有反馈报告。 [治理规则](/home/neil/Projects/forcast_system/.codex/rules/constitution.md) · [执行协议](/home/neil/Projects/forcast_system/AGENTS.md) · [规格](/home/neil/Projects/forcast_system/spec.md:58) · [权威计划](/home/neil/Projects/forcast_system/plan.md:187) · [原型交接](/home/neil/Projects/forcast_system/prototype-manifest.md:71) |
+| 追踪范围 | [已确认] 当期人工导入 `SCN-01 / REQ-01、02`，覆盖 `SCR-01–04`、`FLOW-01–04`、`STATE-01–18`、`AC-02` 及 `AC-18–26`。 [原型简报](prototype-brief.md#4-页面清单) · [原型计划](prototype-plan.md#页面地图) |
+| 依据与证据边界 | [观察] 本轮完成静态图像对照、源码与 SDD 核对，引用已有浏览器实测。参考图的交互、移动端表现、键盘和对比度未实测。`AC-24` 的原型证据限于展示侧。未发现本项目的 `FIND-*` 或既有反馈报告。 [治理规则](/home/neil/Projects/forcast_system/.codex/rules/constitution.md) · [执行协议](/home/neil/Projects/forcast_system/AGENTS.md) · [规格](/home/neil/Projects/forcast_system/spec.md:58) · [权威计划](/home/neil/Projects/forcast_system/plan.md:187) · [原型交接](prototype-manifest.md#mock--模拟--外部依赖替代) |
 
 ## 2. 原始反馈
 
@@ -23,7 +25,7 @@
 | 5 | 图 5 · 从岗位与技能分析页核对城市条数、占比和总量。 | 「六个城市的占比合计 114.1%，条数合计 146,800，页面总量是 128,640。需要说明同一招聘发布能否计入多个城市，以及各百分比用了什么分母。需求量和薪资双轴也应标清单位。」 [图 5](/tmp/codex-clipboard-c1f67a0c-717b-4c5e-b1a7-f64a11ac7e90.png) |
 | 6 | 图 6 · 从专业调整建议进入依据和评审进度。 | 「建议旁边有『查看依据』，读者可以先核对来源。『采纳建议』需要说明点击后是选择待审建议、生成草稿，还是推进审批。多级评审、专业方向调整和模型置信度各自需要明确规则。」 [图 6](/tmp/codex-clipboard-1c5c983d-91de-493e-9b97-e6847adba24b.png) |
 | 7 | 图 7 · 上传后查看步骤、待处理项及批次状态。 | 「步骤条和待确认提示让我容易找到当前任务。人工导入原型可以用同样的层级，把选文件、校验、预览、核验、提交和结果串起来，在退回处直接写明怎么恢复。图里的 JSON、字段映射、必填项和自动分析需要单独评审。」 [图 7](/tmp/codex-clipboard-908a8534-c3f8-408a-9874-4a84887dd3e6.png) · [当前文件选择](/home/neil/.codex/visualizations/2026/12/04/01a23fd0-ba41-7601-8bc2-d4b3625d2e53/BV-01-file-required.png) · [当前未核验退回](/home/neil/.codex/visualizations/2026/12/04/01a23fd0-ba41-7601-8bc2-d4b3625d2e53/BV-07-xlsx-reject.png) |
-| 8 | 展示后补审 · 键盘打开招聘发布详情，依据本项目 `BV-14` 的已有实测和当前源码。 | 「键盘打开招聘发布详情后，详情出现，但标题没有获得焦点。建议展开后将焦点送到这条记录的详情标题，收起详情后回到同一行的『查看字段与出处』。」 [四视口展示记录](/home/neil/Projects/forcast_system/showcase-report.md:48) · [展开与收起逻辑](/home/neil/Projects/forcast_system/prototype/manual-import/index.html:1083) |
+| 8 | 展示后补审 · 键盘打开招聘发布详情，依据本项目 `BV-14` 的已有实测和当前源码。 | 「键盘打开招聘发布详情后，详情出现，但标题没有获得焦点。建议展开后将焦点送到这条记录的详情标题，收起详情后回到同一行的『查看字段与出处』。」 [四视口展示记录](showcase-report.md#观察) · [展开与收起逻辑](/home/neil/Projects/forcast_system/prototype/manual-import/index.html:1083) |
 
 ## 3. FB 清单与分类
 
@@ -44,14 +46,14 @@
 
 | FB | SCR / FLOW / STATE | AC / PD | 证据与边界 |
 |---|---|---|---|
-| `FB-01` | `SCR-01 / FLOW-01 / STATE-01、02` | `AC-25 / PD-04、07、08` | [已确认] 现有登录、角色与范围校验有直接映射。记住与找回暂无现行映射。 [登录计划](/home/neil/Projects/forcast_system/prototype-plan.md:99) |
+| `FB-01` | `SCR-01 / FLOW-01 / STATE-01、02` | `AC-25 / PD-04、07、08` | [已确认] 现有登录、角色与范围校验有直接映射。记住与找回暂无现行映射。 [登录计划](prototype-plan.md#登录与权限来源) |
 | `FB-02` | `N/A`，当期无统计看板 | 后续 `AC-04、12`，`PD N/A` | [已确认] 统计属于 `SCN-02 / REQ-04`，窗口和维度适用 `O-02`。 [统计规格](/home/neil/Projects/forcast_system/spec.md:132) |
-| `FB-03` | 回查部分 `SCR-03/04 / FLOW-04 / STATE-13–15` | `AC-02、24 / PD-05、07` | [已确认] 已有获准结果和出处回查。质量评分与统计预警缺当期映射。 [结果流程](/home/neil/Projects/forcast_system/prototype-plan.md:139) |
-| `FB-04` | 当期拒绝分支 `SCR-01–04 / FLOW-01–04 / STATE-02`；管理页 `N/A` | `AC-25 / PD-07、08`；审计另见后续 `AC-10` | [冲突] 以规格角色职责和现行逐操作授权为依据。 [角色规格](/home/neil/Projects/forcast_system/spec.md:48) · [授权回归](/home/neil/Projects/forcast_system/prototype-plan.md:275) |
+| `FB-03` | 回查部分 `SCR-03/04 / FLOW-04 / STATE-13–15` | `AC-02、24 / PD-05、07` | [已确认] 已有获准结果和出处回查。质量评分与统计预警缺当期映射。 [结果流程](prototype-plan.md#流程步骤) |
+| `FB-04` | 当期拒绝分支 `SCR-01–04 / FLOW-01–04 / STATE-02`；管理页 `N/A` | `AC-25 / PD-07、08`；审计另见后续 `AC-10` | [冲突] 以规格角色职责和现行逐操作授权为依据。 [角色规格](/home/neil/Projects/forcast_system/spec.md:48) · [授权回归](prototype-plan.md#9-验证计划) |
 | `FB-05` | `N/A`，当期无岗位统计页 | 后续 `AC-04、12 / PD N/A` | [已确认] 可追到发布条数与去重口径。[待确认] 城市归属和薪资分析口径。 [统计规格](/home/neil/Projects/forcast_system/spec.md:132) |
 | `FB-06` | `N/A`，当期无专业调整或课程审批页 | 课程子集参考后续 `AC-06–09、16 / PD N/A` | [已确认] 课程草稿、证据和审批有后续规格。专业方向调整待定。 [范围与审批边界](/home/neil/Projects/forcast_system/spec.md:156) |
-| `FB-07` | `SCR-02/03 / FLOW-02/03 / STATE-03、04、07、08、09、11–13、16、18` | `REQ-02 / AC-02、18–23 / PD-05、07` | [已确认] 可复用现有步骤、结果和恢复路径。新增格式、映射、必填规则及自动分析进入 SDD。 [流程与状态](/home/neil/Projects/forcast_system/prototype-plan.md:129) · [模板契约](/home/neil/Projects/forcast_system/spec.md:99) |
-| `FB-08` | `SCR-04 / FLOW-04 / STATE-14、15` | `PD-04 / BV-14`；`AC-02、24` 为详情场景及回归依据 | [观察] 焦点断言来自展示记录和可访问性基线。 [展示实测](/home/neil/Projects/forcast_system/showcase-report.md:48) · [键盘基线](/home/neil/Projects/forcast_system/prototype-plan.md:224) |
+| `FB-07` | `SCR-02/03 / FLOW-02/03 / STATE-03、04、07、08、09、11–13、16、18` | `REQ-02 / AC-02、18–23 / PD-05、07` | [已确认] 可复用现有步骤、结果和恢复路径。新增格式、映射、必填规则及自动分析进入 SDD。 [流程与状态](prototype-plan.md#流程步骤) · [模板契约](/home/neil/Projects/forcast_system/spec.md:99) |
+| `FB-08` | `SCR-04 / FLOW-04 / STATE-14、15` | `PD-04 / BV-14`；`AC-02、24` 为详情场景及回归依据 | [观察] 焦点断言来自展示记录和可访问性基线。 [展示实测](showcase-report.md#观察) · [键盘基线](prototype-plan.md#wcag-22-相关基线) |
 
 ## 5. 重复关系
 
@@ -64,7 +66,7 @@
 | `FB-04` · 授权角色 | [冲突] 图 4 展示四类角色及导入权限矩阵。规格单列数据分析员负责授权范围内的导入，并区分系统管理、审计和专业审批职责。若拟采用参考角色，需先由业务权限负责人明确角色映射和数据范围。 [现行角色](/home/neil/Projects/forcast_system/spec.md:48) |
 | `FB-05` · 城市统计 | [待确认] 六城合计超过页面总量，可能来自允许重复归属，也可能来自样例口径错误。由统计业务负责人明确城市归属和分母后再裁决。 [分析图](/tmp/codex-clipboard-c1f67a0c-717b-4c5e-b1a7-f64a11ac7e90.png) |
 | `FB-07` · 导入契约 | [冲突] 图 7 列出 JSON，并把技能要求、发布日期等列为必填。现行契约为 `.xlsx` 和 UTF-8 CSV，技能要求与原始发布日期选填，来源渠道、取得时间及可追溯出处有明确要求。步骤提示可按现行流程独立调整。 [导入契约](/home/neil/Projects/forcast_system/spec.md:99) |
-| `FB-08` · 详情焦点 | [冲突] `BV-14` 展示脚本预期标题获得焦点，四视口实测均未达到。原 `PD-04` 批准人可裁决同页详情的具体焦点落点。 [展示结果](/home/neil/Projects/forcast_system/showcase-report.md:48) · [可访问性基线](/home/neil/Projects/forcast_system/prototype-plan.md:224) |
+| `FB-08` · 详情焦点 | [冲突] `BV-14` 展示脚本预期标题获得焦点，四视口实测均未达到。原 `PD-04` 批准人可裁决同页详情的具体焦点落点。 [展示结果](showcase-report.md#观察) · [可访问性基线](prototype-plan.md#wcag-22-相关基线) |
 
 ## 7. 候选 CHG
 
@@ -75,7 +77,7 @@
 | `CHG-01` | `Proposed` · `FB-07` | [推断] 在 `SCR-02/03` 的文件区和批次概要中，用现有状态显示当前步骤、下一步及退回恢复入口。覆盖 `FLOW-02/03`，关联 `PD-07`。 | 原批复用容易被误读成新批已生效，待核验也可能被误读为禁止提交。用 Excel 和 CSV 核对正常导入、可继续提示、原批复用、模板退回、未核验退回、过期重预览及授权复核失败。`AC-22` 仍能尝试提交并验证整批零生效。 | 仅调整现有状态的呈现，规格与接口无需回写。所需批准者为原 `PD-07` 的导航与批次交互批准人。 |
 | `CHG-02` | `Proposed` · `FB-08 / BV-14` | [观察] 使 `SCR-04 / FLOW-04 / STATE-14、15` 的同页详情标题可由程序聚焦，展开后聚焦标题，收起后回到原记录按钮。关联 `PD-04`。 | 检查焦点顺序和窄屏滚动位置。在原四视口用键盘验证打开、继续 Tab、收起并回焦。核对从批次进入、查看出处与返回批次，确认授权展示及未知值符合 `AC-02、24` 的原型场景。 | 仅调整可访问性行为，规格与接口无需回写。所需批准者为原 `PD-04` 的可访问性基线批准人。 |
 
-[原型决策及批准角色](/home/neil/Projects/forcast_system/prototype-plan.md:239) · [未核验与键盘验证](/home/neil/Projects/forcast_system/prototype-plan.md:272)
+[原型决策及批准角色](prototype-plan.md#8-pd-清单) · [未核验与键盘验证](prototype-plan.md#9-验证计划)
 
 ## 8. SDD 回馈
 

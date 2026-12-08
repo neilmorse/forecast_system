@@ -1,8 +1,41 @@
-# 人工导入原型交接
+# 产业人才智库原型交接
+
+## 当前版本
+
+演示基线为提交 `2ca239d` 的产业人才智库高保真原型。2026-12-05 按实现补记。旧版人工导入的运行说明和编号见[人工导入历史版本](#人工导入历史版本)。
+
+**打开方式**　保留整个 `prototype/` 目录，用浏览器直接打开 [prototype/index.html](prototype/index.html)。账号与密码均为 `demo`，登录后默认进入专业负责人看板。顶栏可切换五种角色、发起 AI 分析。刷新可恢复当前标签页的演示会话，顶栏「会话与重新开始」可重置样例、课程、模型和结果。
+
+| 入口 | 适用范围 | 数据与服务 |
+| --- | --- | --- |
+| [新版独立原型](prototype/index.html) | 登录和七个业务模块，供产品演示与交互验收 | 全部使用本地合成数据，包括模拟登录、导入、审批和 AI 分析。浏览器直开，无需启动服务。 |
+| [旧版人工导入原型](prototype/manual-import/index.html) | 复查旧版试用反馈、评审和迁移依据 | 原展示环境经 HTTPS 调用真实会话接口。导入、核验及发布数据使用登记样例模拟。 |
+| [正式 Vue 应用](frontend/src/router/index.ts) | 登录、人工导入与招聘发布查询 | `/scopes/:scopeId/imports` 与 `/prototype/manual-import/scopes/:scopeId/imports` 均为正式 Vue 路由，调用同源网关。 |
+
+## 功能接入与验收
+
+| 状态 | 在该版本中可核实的功能 |
+| --- | --- |
+| 正式前端已接入 | 会话登录、查询、注销，统一模板 Excel/CSV 上传，批次列表、详情、行分页，待提交批次整批提交，招聘发布分页与详情。共 10 项公开业务操作。 |
+| 后端已实现，正式前端待接入 | 第 11 项为逐字段核验。两套 Vue 页面均无法保存或撤回核验依据，含更新的批次会停在「待核验」。[T082–T088](tasks.md#L660) |
+| 仅原型演示 | A–G 样例映射、产业看板、岗位与技能分析、专业建议、课程审批、报告与成果、账号权限展示、日志查看、模型切换及五角色 AI 分析。 |
+| 正式端到端已验证的范围 | 旧版迁移在隔离环境验证了登录、双格式新增、无效文件整批退回、发布回查与越权拒绝。完整更新核验和双会话回归仍待验收。[迁移验证与限制](prototype-migration-report.md#8-验证与回归) |
+
+- 了解角色和页面，可查[原型简报](prototype-brief.md)与[流程设计](prototype-plan.md)。
+- 检查演示结果或评估正式迁移，可查[新版浏览器验收](design-qa.md)与[功能及接口对照](prototype-interface-review.md)。
+- 追溯旧版决策，可查[展示](showcase-report.md)、[反馈](prototype-feedback.md)、[调整](adjustment-result.md)与[迁移](prototype-migration-report.md)记录。
+
+---
+
+## 人工导入历史版本
+
+以下记录适用于旧版四页原型，包括当时的 HTTPS 环境、批准记录和浏览器检查。
+
+**人工导入原型交接**
 
 ## 创建快照
 
-- [已确认] 执行修改，2026-12-04。进入创建裁决为 `READY_WITH_CONCERNS`，现行关键决策 `PD-01–05/07–09` 均有逐项批准。实施范围是 `SCN-01`、`REQ-01/02`、`AC-02 / AC-18–26`。历史 `PD-06` 为 `Rejected`，由 `PD-08/09` 替代。[原型计划](/home/neil/Projects/forcast_system/prototype-plan.md:239) · [需求规格](/home/neil/Projects/forcast_system/spec.md:169)
+- [已确认] 执行修改，2026-12-04。进入创建裁决为 `READY_WITH_CONCERNS`，现行关键决策 `PD-01–05/07–09` 均有逐项批准。实施范围是 `SCN-01`、`REQ-01/02`、`AC-02 / AC-18–26`。历史 `PD-06` 为 `Rejected`，由 `PD-08/09` 替代。[原型计划](prototype-plan.md#8-pd-清单) · [需求规格](/home/neil/Projects/forcast_system/spec.md:169)
 - [观察] 目标为 `/home/neil/Projects/forcast_system`，基线 `main@b5386fe`。技术形态为中保真独立 HTML/CSS/JavaScript 单文件，由现有 Nginx 提供 HTTPS 和会话转发。[项目宪法](/home/neil/Projects/forcast_system/.codex/rules/constitution.md:9) · [项目协议](/home/neil/Projects/forcast_system/AGENTS.md)
 
 ## 源码路径与运行说明
@@ -62,11 +95,11 @@ HTTPS_PORT=8443 docker compose --env-file "$FORCAST_PROTOTYPE_ENV_FILE" \
 
 | 决策与批准证据 | 实施位置及可观察结果 |
 | --- | --- |
-| [已确认] [PD-01/03](/home/neil/Projects/forcast_system/prototype-plan.md:243)，第一轮批准单文件及 HTTPS | `index.html` 和 Nginx 静态入口，四个片段复用同源会话。 |
-| [已确认] [PD-02/04](/home/neil/Projects/forcast_system/prototype-plan.md:244)，第二轮批准中保真和四视口无障碍基线 | 四个视图保留既有视觉语言，文件与核验控件有标签，错误可聚焦，表头保留语义，窄屏重排。 |
-| [已确认] [PD-05/07](/home/neil/Projects/forcast_system/prototype-plan.md:247)，第三轮批准样本、会话复核和批次交互 | 登记文件名、内存快照、逐字段确认、真实范围复核、退回后重选。 |
-| [已确认] [PD-08](/home/neil/Projects/forcast_system/prototype-plan.md:249)，明确选择现有账号服务 | 手动提交凭据。服务端提供角色与范围。浏览器站点存储为空。 |
-| [已确认] [PD-09](/home/neil/Projects/forcast_system/prototype-plan.md:250)，第三轮批准并确认替代历史方案 | 合成出处、过期变更、隔离浏览器阻断提交前复核。解除阻断后可显式再提交。 |
+| [已确认] [PD-01/03](prototype-plan.md#8-pd-清单)，第一轮批准单文件及 HTTPS | `index.html` 和 Nginx 静态入口，四个片段复用同源会话。 |
+| [已确认] [PD-02/04](prototype-plan.md#8-pd-清单)，第二轮批准中保真和四视口无障碍基线 | 四个视图保留既有视觉语言，文件与核验控件有标签，错误可聚焦，表头保留语义，窄屏重排。 |
+| [已确认] [PD-05/07](prototype-plan.md#8-pd-清单)，第三轮批准样本、会话复核和批次交互 | 登记文件名、内存快照、逐字段确认、真实范围复核、退回后重选。 |
+| [已确认] [PD-08](prototype-plan.md#8-pd-清单)，明确选择现有账号服务 | 手动提交凭据。服务端提供角色与范围。浏览器站点存储为空。 |
+| [已确认] [PD-09](prototype-plan.md#8-pd-清单)，第三轮批准并确认替代历史方案 | 合成出处、过期变更、隔离浏览器阻断提交前复核。解除阻断后可显式再提交。 |
 
 ## Mock / 模拟 / 外部依赖替代
 

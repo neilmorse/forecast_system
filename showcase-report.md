@@ -1,16 +1,18 @@
+> **旧版人工导入展示记录** · 沙箱环境、四条流程及浏览器结果均来自旧版。新版见[当前原型交接](prototype-manifest.md#当前版本)与[离线验收](design-qa.md)。
+
 **DONE_WITH_CONCERNS**。已在独立沙箱完成四条核心流程、18 个计划状态和四个视口的展示，共取得 41 项浏览器检查结果。招聘发布详情展开后，键盘焦点未移到详情标题。沙箱已清理，`8443` 已释放。
 
 # 人工导入原型展示报告
 
 ## 展示快照
 
-2026-12-04 15:23–15:32（Asia/Shanghai），采用已确认的「执行修改」模式。基线为 `main@b5386fe`，含已有工作树改动。覆盖 `SCN-01`、`REQ-01/02`、`AC-02` 和 `AC-18–26` 的原型可观察结果。原型、锁文件、配置和既有文档全程只读。报告写入状态为 `WRITTEN`。 [原型计划](/home/neil/Projects/forcast_system/prototype-plan.md) · [原型 manifest](/home/neil/Projects/forcast_system/prototype-manifest.md) · [规格验收标准](/home/neil/Projects/forcast_system/spec.md:169)
+2026-12-04 15:23–15:32（Asia/Shanghai），采用已确认的「执行修改」模式。基线为 `main@b5386fe`，含已有工作树改动。覆盖 `SCN-01`、`REQ-01/02`、`AC-02` 和 `AC-18–26` 的原型可观察结果。原型、锁文件、配置和既有文档全程只读。报告写入状态为 `WRITTEN`。 [原型计划](prototype-plan.md#人工导入历史版本) · [原型 manifest](prototype-manifest.md#人工导入历史版本) · [规格验收标准](/home/neil/Projects/forcast_system/spec.md:169)
 
 ## 环境、命令和入口
 
 - [已确认] 使用独立 Compose 项目 `forcast-prototype-showcase-s12blget`、三类合成账号和专属用户库。复用本机镜像和既有 localhost 验收证书，使用本轮独立签名密钥。四对登记样本直接读取，另生成 18 个补充样本。
 - [已确认] Chromium `153.0.8010.12`、Playwright `1.65.1`。桌面 `1440×900` 完成双格式分支复验，四个视口均核验主流程和未核验退回。其余三个视口为 `768×1024`、`390×844`、`320×640`，统一按 100% 缩放。
-- [观察] [HTTPS 登录入口](https://localhost:8443/prototype/manual-import/index.html#login) 实测返回 `200`，响应与源码 SHA-256 一致。未登录的 `GET /api/session` 返回 `401`。浏览器实测登录 `200`、授权复核 `200`、注销 `204`，四个入口片段均可进入。 [入口与会话说明](/home/neil/Projects/forcast_system/prototype-manifest.md:8)
+- [观察] [HTTPS 登录入口](https://localhost:8443/prototype/manual-import/index.html#login) 实测返回 `200`，响应与源码 SHA-256 一致。未登录的 `GET /api/session` 返回 `401`。浏览器实测登录 `200`、授权复核 `200`、注销 `204`，四个入口片段均可进入。 [入口与会话说明](prototype-manifest.md#源码路径与运行说明)
 
 ```bash
 HTTPS_PORT=8443 docker compose --env-file "$FORCAST_PROTOTYPE_ENV_FILE" \
@@ -22,11 +24,11 @@ HTTPS_PORT=8443 docker compose --env-file "$FORCAST_PROTOTYPE_ENV_FILE" \
 
 - [已确认] 开始时 `8443` 空闲，新项目没有既有容器或卷。独立用户库基线为 3 个合成账号、0 条撤销记录。浏览器上下文的 `localStorage`、`sessionStorage` 和 Cookie 在通过的用例前后均为空。浏览器端业务数据按案恢复初态。
 - [已确认] 展示后关闭 Chromium，解除请求阻断，按 manifest 停止六个服务，再用 `docker compose down --volumes` 移除本轮容器、网络和专属卷。停止前用户库有 49 条本轮撤销记录，随专属卷一并清除。
-- [已确认] 本轮 Compose 资源全部清零，`127.0.0.1:8443` 可重新绑定。本轮子目录中的样本、浏览器缓存、诊断记录和临时密钥已清理。工作树状态、跟踪差异以及报告、锁文件、计划、manifest 和原型源码均通过复核。 [停止与重置说明](/home/neil/Projects/forcast_system/prototype-manifest.md:25)
+- [已确认] 本轮 Compose 资源全部清零，`127.0.0.1:8443` 可重新绑定。本轮子目录中的样本、浏览器缓存、诊断记录和临时密钥已清理。工作树状态、跟踪差异以及报告、锁文件、计划、manifest 和原型源码均通过复核。 [停止与重置说明](prototype-manifest.md#运行生命周期与清理)
 
 ## 展示脚本与实际覆盖
 
-主路径按 `FLOW-01 → FLOW-02 → FLOW-03 → FLOW-04` 执行，再回放计划内分支。双格式使用相同数据和授权初态，同文件重提保留同一会话。 [流程步骤](/home/neil/Projects/forcast_system/prototype-plan.md:129) · [BV-01–15](/home/neil/Projects/forcast_system/prototype-plan.md:260)
+主路径按 `FLOW-01 → FLOW-02 → FLOW-03 → FLOW-04` 执行，再回放计划内分支。双格式使用相同数据和授权初态，同文件重提保留同一会话。 [流程步骤](prototype-plan.md#流程步骤) · [BV-01–15](prototype-plan.md#9-验证计划)
 
 | 流程 | 实际展示与恢复 |
 |---|---|
@@ -37,7 +39,7 @@ HTTPS_PORT=8443 docker compose --env-file "$FORCAST_PROTOTYPE_ENV_FILE" \
 
 ## 观察
 
-下表以桌面 `1440×900` 为默认视口。四视口检查在末行单独标明。证据编号沿用原型计划。 [状态矩阵](/home/neil/Projects/forcast_system/prototype-plan.md:143)
+下表以桌面 `1440×900` 为默认视口。四视口检查在末行单独标明。证据编号沿用原型计划。 [状态矩阵](prototype-plan.md#5-状态矩阵)
 
 | 标签与关联 | 触发、预期与实测 |
 |---|---|
@@ -51,7 +53,7 @@ HTTPS_PORT=8443 docker compose --env-file "$FORCAST_PROTOTYPE_ENV_FILE" \
 
 - [观察] 初启时两项应用未能从 Nacos 读取配置，会话接口返回 `502`。配置可读后，在同一独立沙箱重启应用，入口和会话链路恢复。结束前用户服务就绪探针为 `200`，网关为 `503`。另有一次 CSV 另文件用例等待页面超时，复跑通过。
 - [观察] 首次诊断输出带出了本轮临时 Nacos 令牌。令牌仅用于已销毁的独立沙箱，本报告未保留令牌值。
-- [观察] 文件选择按登记文件名匹配。行决定、核验、提交、记录、出处和过期变化来自合成数据与浏览器内存。账号认证使用沙箱内真实服务。`AC-24` 的证据限于展示侧，真实解析、事务、并发、持久留存及生产集成需独立验收。 [Mock 与非生产边界](/home/neil/Projects/forcast_system/prototype-manifest.md:71)
+- [观察] 文件选择按登记文件名匹配。行决定、核验、提交、记录、出处和过期变化来自合成数据与浏览器内存。账号认证使用沙箱内真实服务。`AC-24` 的证据限于展示侧，真实解析、事务、并发、持久留存及生产集成需独立验收。 [Mock 与非生产边界](prototype-manifest.md#mock--模拟--外部依赖替代)
 
 ## 待反馈问题
 
