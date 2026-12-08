@@ -77,6 +77,9 @@ describe('登录页与会话导航', () => {
   it('[AC-33] 正式登录展示产业人才智库品牌并由用户输入凭据', async () => {
     const page = await open('/login')
     expect(page.find('img[alt="产业人才智库"]').exists()).toBe(true)
+    expect(page.get('#session-heading').text()).toBe('欢迎登录')
+    expect(page.find('.site-header').exists()).toBe(false)
+    expect(page.findAll('.login-stats > div')).toHaveLength(3)
     expect(page.get<HTMLInputElement>('#username').element.value).toBe('')
     expect(page.get<HTMLInputElement>('#password').element.value).toBe('')
   })
@@ -113,6 +116,11 @@ describe('登录页与会话导航', () => {
     expect(session.selectedScopeId).toBe(scopeB.id)
     expect(router.currentRoute.value.path).toBe(`/scopes/${scopeB.id}/dashboard`)
     expect(page.text()).toContain(scopeB.label)
+    const switcher = page.get('.topbar a[href="/login"]')
+    expect(switcher.text()).toBe('切换授权范围')
+    await switcher.trigger('click')
+    await flushPromises()
+    expect(page.findAll('select option').map(option => option.attributes('value'))).toEqual(['', scopeA.id, scopeB.id])
   })
 
   it('[AC-32] 单范围直接进入产业数据看板，展示授权业务总数与暂未开放的模块', async () => {
@@ -125,6 +133,11 @@ describe('登录页与会话导航', () => {
     await vi.dynamicImportSettled()
     await flushPromises()
     expect(router.currentRoute.value.path).toBe(`/scopes/${scopeA.id}/dashboard`)
+    expect(page.get('.topbar').text()).not.toContain('切换授权范围')
+    expect(page.findAll('.kpis .kpi')).toHaveLength(4)
+    expect(page.get('.kpis').text()).toContain('数据覆盖企业')
+    expect(page.get('main').text()).toContain('人数缺失发布')
+    expect(page.get('.dash-major').text()).toContain('暂无带发布日期的发布')
     expect(page.get('main').text()).toContain('14')
     expect(page.get('main').text()).toContain('37')
     expect(page.get('nav').text()).toContain('暂未开放')
@@ -158,6 +171,33 @@ describe('登录页与会话导航', () => {
     expect(router.currentRoute.value.query.redirect).toBe(target)
     expect(page.find('input[name="username"]').exists()).toBe(true)
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it.each([204, 503])('[AC-25][AC-32] 工作区主动退出（HTTP %i）后可以换账号', async status => {
+    respondToLogin([scopeA])
+    await session.login(loginRequest)
+    respondToBatch()
+    const page = await open(originalBatch)
+    await flushPromises()
+
+    fetchMock.mockResolvedValueOnce(status === 204 ? new Response(null, { status }) : Response.json({
+      code:'SERVICE_UNAVAILABLE', message:'服务暂不可用', requestId:'logout-test', issues:[],
+    }, { status }))
+    const logout = page.get('.topbar').findAll('button').find(button => button.text() === '退出登录')
+    expect(logout).toBeDefined()
+    await logout!.trigger('click')
+    await vi.dynamicImportSettled()
+    await flushPromises()
+
+    expect(fetchMock.mock.lastCall?.[1]?.method).toBe('DELETE')
+    expect(session.isAuthenticated).toBe(false)
+    expect(session.selectedScopeId).toBeUndefined()
+    expect(page.find('.topbar').exists()).toBe(false)
+    expect(page.get('input[name="password"]').element).toBeTruthy()
+    expect(router.currentRoute.value.query.redirect).toBeUndefined()
+    expect(page.text()).not.toContain('会话已过期')
+    if (status === 503) expect(page.text()).toContain('未能确认服务端已撤销会话')
+    else expect(router.currentRoute.value.fullPath).toBe('/login')
   })
 
   it('[AC-25] JWT 到期后提示重新登录并返回原批次、查询参数和锚点', async () => {

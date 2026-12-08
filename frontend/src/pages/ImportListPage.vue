@@ -126,14 +126,15 @@ async function upload() {
 
 <template>
   <div class="imports">
-    <h1>导入批次</h1>
-    <div><RouterLink :to="{ name: 'recruitment-publications', params: { scopeId } }">查看招聘发布</RouterLink></div>
-
+    <header class="page-head"><div><div class="kicker"><span class="tag deep">数据接入</span></div><h1 aria-label="导入批次">数据导入与分析</h1><p>上传招聘文件，完成字段映射与核验后，整批提交到当前授权范围。</p></div>
+      <RouterLink class="btn" :to="{ name:'recruitment-publications', params:{scopeId} }"><i class="ico" data-i="database" />查看招聘发布</RouterLink></header>
+    <ol class="steps" aria-label="导入流程"><li v-for="(step,i) in ['上传招聘文件','字段映射','预览与核验','整批提交']" :key="step"><b>{{ i+1 }}</b>{{ step }}</li></ol>
+    <div class="import-tools">
     <section class="panel" aria-labelledby="template-heading">
-      <h2 id="template-heading">标准模板</h2>
-      <div class="templates">
-        <button type="button" :disabled="templateRequest?.status === 'loading'" @click="downloadTemplate()">下载 XLSX 模板</button>
-        <button type="button" :disabled="templateRequest?.status === 'loading'" @click="downloadTemplate('csv')">下载 CSV 模板</button>
+      <header class="panel-h"><div><h2 id="template-heading">标准模板</h2><p>选择与源文件一致的格式。</p></div></header>
+      <div class="templates pad">
+        <button type="button" :disabled="templateRequest?.status === 'loading'" @click="downloadTemplate()"><i class="ico" data-i="file-text" />下载 XLSX 模板</button>
+        <button type="button" :disabled="templateRequest?.status === 'loading'" @click="downloadTemplate('csv')"><i class="ico" data-i="file-text" />下载 CSV 模板</button>
       </div>
       <p v-if="templateRequest?.status === 'loading'" role="status">正在下载模板…</p>
       <div v-if="templateRequest?.status === 'failed'" class="failure" role="alert">
@@ -144,10 +145,10 @@ async function upload() {
     </section>
 
     <section class="panel" aria-labelledby="upload-heading">
-      <h2 id="upload-heading">上传招聘数据</h2>
+      <header class="panel-h"><div><h2 id="upload-heading">上传招聘数据</h2><p>选择文件后即可新建导入批次。</p></div></header>
       <form :key="scopeId" @submit.prevent="upload">
-        <div class="file-picker">
-          <label for="import-file">Excel（.xlsx）或 CSV 文件</label>
+        <div class="drop-area">
+          <i class="ico upload-icon" data-i="upload-cloud" /><strong>{{ file?.name || "点击选择或拖入招聘文件" }}</strong><label for="import-file">Excel（.xlsx）或 CSV 文件</label>
           <input
             id="import-file" name="file" type="file" accept=".xlsx,.csv" required
             :disabled="uploading" @change="selectFile"
@@ -166,8 +167,9 @@ async function upload() {
       </div>
     </section>
 
-    <section class="panel" aria-labelledby="list-heading">
-      <h2 id="list-heading">最近任务</h2>
+    </div>
+    <section class="panel tasks" aria-labelledby="list-heading">
+      <header class="panel-h"><div><h2 id="list-heading">最近任务</h2><p>打开批次编号可继续核验或回查结果。</p></div><span v-if="imports.batches" class="tag">共 {{ imports.batches.total }} 个批次</span></header>
       <p v-if="imports.requests.list.status === 'loading'" role="status">正在加载批次…</p>
       <div v-else-if="imports.requests.list.status === 'failed'" class="failure">
         <div role="alert">
@@ -193,7 +195,7 @@ async function upload() {
                 <td>
                   <RouterLink :to="{ name: 'import-batch', params: { scopeId, batchId: batch.id } }">{{ batch.id }}</RouterLink>
                 </td>
-                <td>{{ importBatchStatusLabel[batch.status] }}</td>
+                <td><span :class="['tag', batch.counts.errorRows ? 'amber' : 'deep']">{{ importBatchStatusLabel[batch.status] }}</span></td>
                 <td><time :datetime="batch.processedAt">{{ batch.processedAt }}</time></td>
                 <td>{{ batch.counts.errorRows }}</td>
               </tr>
@@ -210,69 +212,17 @@ async function upload() {
   </div>
 </template>
 
+<style scoped src="./talent/talent.css"></style>
+<style scoped src="./talent/assets/icons.css"></style>
 <style scoped>
-.imports {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
-  max-width: 68rem;
-  margin: 2rem auto;
-}
-
-h1, h2, p { margin: 0; }
-h1 { font-size: 1.75rem; }
-h2 { margin-bottom: .85rem; font-size: 1.15rem; }
-
-.panel {
-  padding: clamp(1rem, 4vw, 1.5rem);
-  border: 1px solid #dbe3ea;
-  border-radius: .75rem;
-  background: #fff;
-}
-
-form, .templates, .pagination {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: .75rem;
-}
-
-.file-picker { display: grid; gap: .4rem; min-width: 0; }
-label { font-weight: 600; }
-input { max-width: 100%; font: inherit; }
-
-button {
-  min-height: 2.5rem;
-  padding: .45rem .85rem;
-  border: 1px solid #899bab;
-  border-radius: .375rem;
-  background: #fff;
-  color: inherit;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.primary { border-color: #155562; background: #155562; color: #fff; }
-button:disabled { opacity: .6; cursor: default; }
-:is(button, input, a):focus-visible { outline: 2px solid #155562; outline-offset: 2px; }
-
-.failure {
-  display: grid;
-  justify-items: start;
-  gap: .6rem;
-  margin-top: 1rem;
-  padding: .75rem 1rem;
-  border-left: 3px solid #a43b31;
-  background: #fff5f4;
-  color: #78251e;
-  overflow-wrap: anywhere;
-}
-
-.table-scroll { overflow-x: auto; }
-table { width: 100%; border-collapse: collapse; text-align: left; }
-th, td { padding: .65rem .75rem; border-bottom: 1px solid #dbe3ea; white-space: nowrap; }
-th { background: #f5f7fa; }
-td a { color: #155562; font-variant-numeric: tabular-nums; }
-.pagination { align-items: center; justify-content: end; margin-top: 1rem; }
+.steps {display:flex;list-style:none;gap:8px;margin:0 0 16px;padding:14px 18px;border:1px solid var(--line);border-radius:6px;background:white;flex-wrap:wrap}
+.steps li {display:flex;align-items:center;gap:8px;flex:1;color:var(--muted);white-space:nowrap}.steps li:not(:last-child):after {content:'';height:1px;background:var(--line);flex:1}
+.steps b {display:grid;place-items:center;border-radius:50%;width:24px;height:24px;background:#eaf2f9;color:var(--blue)}.steps li:first-child b{background:var(--nav-on);color:white}
+.import-tools {display:grid;grid-template-columns:minmax(0,2fr) minmax(240px,1fr);gap:16px;margin-bottom:16px}.import-tools>[aria-labelledby=upload-heading]{grid-column:1;grid-row:1}.import-tools>[aria-labelledby=template-heading]{grid-column:2;grid-row:1}
+.templates {display:grid;gap:10px}.templates button {display:flex;align-items:center;gap:12px;text-align:left;color:var(--blue);background:#f6f9fc}
+.templates button, form button,.pagination button,.failure button {border:1px solid var(--line);border-radius:5px;padding:9px 14px}
+form {display:grid;justify-items:end;gap:10px;padding:16px}.drop-area{position:relative;display:grid;justify-items:center;align-content:center;gap:5px;min-height:138px;width:100%;text-align:center;background:#f4f9fd;border:1px dashed #88adc9;border-radius:6px}
+.drop-area:focus-within,.drop-area:hover{outline:2px solid #6698bd}.drop-area input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;margin:0}.drop-area strong{overflow-wrap:anywhere;max-width:100%}.upload-icon{width:28px;height:28px;color:var(--blue)}.drop-area label{color:var(--muted);font-size:12px}
+.primary{background:var(--nav-on);color:white}.table-scroll{overflow:auto}.tasks{overflow:hidden}.pagination,.failure,[role=status]{padding:12px}.failure{color:#963b35}.pagination{display:flex;align-items:center;gap:10px}
+@media(max-width:760px){.import-tools{grid-template-columns:minmax(0,1fr)}.import-tools>[aria-labelledby=template-heading]{grid-column:1;grid-row:2}.steps li{flex:1 1 40%}}
 </style>

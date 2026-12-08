@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useSessionStore } from '../stores/session'
 import { routes } from './talent/navigation'
 import brandImage from './talent/assets/brand.webp'
@@ -8,6 +8,7 @@ import brandImage from './talent/assets/brand.webp'
 defineProps<{ scope: { id: string; label: string } }>()
 const route = useRoute()
 const session = useSessionStore()
+const router = useRouter()
 const menuOpen = ref(false)
 const groups = [...new Set(Object.values(routes).map(([, , group]) => group))]
 const teaching = computed(()=>session.session?.roles.some(role=>['PROGRAM_LEAD','TEACHER'].includes(role)))
@@ -21,6 +22,22 @@ const destinations = computed<Record<string, string | undefined>>(() => ({
 const current = computed(() => route.name === 'courses' ? 'courses' : route.name === 'reports' ? 'reports' : route.name === 'advice' ? 'advice' : route.name === 'management' ? 'admin' : route.name === 'dashboard' ? 'dashboard' : route.name === 'industry-analysis' ? 'analysis' : 'imports')
 const roleNames: Record<string, string> = {
   DATA_ANALYST: '数据分析员', PROGRAM_LEAD: '专业负责人', SYSTEM_ADMIN: '系统管理员', AUDITOR: '审计员', TEACHER: '教师',
+}
+async function signOut() {
+  // Leave the protected route first so a voluntary logout opens a fresh login form.
+  try {
+    await router.replace({ name: 'login' })
+  } finally {
+    try {
+      await session.logout()
+    } catch (error) {
+      if (!session.isAuthenticated && route.name === 'login') {
+        await router.replace({ name: 'login', query: { reason: 'logout-unconfirmed' } })
+      } else {
+        throw error
+      }
+    }
+  }
 }
 watch(() => route.fullPath, () => { menuOpen.value = false })
 </script>
@@ -49,16 +66,20 @@ watch(() => route.fullPath, () => { menuOpen.value = false })
             </template>
           </section>
         </nav>
+        <div v-if="current==='dashboard'" class="service"><div class="spread"><span>当前授权范围</span><b>已登录</b></div><small>{{ scope.label }}</small></div>
       </aside>
       <div class="workspace">
         <header class="topbar">
           <div class="inline">
             <button class="iconbtn mobile-menu" aria-label="打开导航" aria-controls="official-sidebar" :aria-expanded="menuOpen" @click="menuOpen = true"><i class="ico" data-i="menu" /></button>
-            <div><div class="crumb">长三角产业数据库　›　<b>{{ routes[current][0] }}</b></div><div class="topstatus">{{ scope.label }}</div></div>
+            <div><div class="crumb">长三角产业数据库　›　<b>{{ routes[current][0] }}</b></div><div class="topstatus"><i class="dot"></i>{{ scope.label }}</div></div>
           </div>
           <div class="actions">
-            <span>{{ session.session?.roles.map(role => roleNames[role] ?? role).join('、') }}</span>
-            <RouterLink class="btn" :to="{ name: 'login' }">切换授权范围</RouterLink>
+            <RouterLink v-if="current==='dashboard' && session.canAnalyze" class="btn utility-search" :to="{name:'industry-analysis',params:{scopeId:scope.id}}"><i class="ico" data-i="search" />查询岗位</RouterLink>
+            <span class="btn role">{{ session.session?.roles.map(role => roleNames[role] ?? role).join('、') }}</span>
+            <RouterLink v-if="(session.session?.scopes.length ?? 0) > 1" class="btn" :to="{ name: 'login' }">切换授权范围</RouterLink>
+            <span v-if="current==='dashboard'" class="avatar" aria-hidden="true">{{ roleNames[session.session?.roles[0] ?? '']?.slice(0,1) }}</span>
+            <button class="btn" type="button" @click="signOut"><i class="ico" data-i="log-out" aria-hidden="true" />退出登录</button>
           </div>
         </header>
         <main class="content"><slot /></main>

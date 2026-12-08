@@ -20,13 +20,13 @@ watch([() => session.isAuthenticated, currentScope], async ([authenticated, scop
 
 <template>
   <RouterView v-if="route.name === 'talent-workspace'" />
+  <main v-else-if="route.name === 'login'" class="login-entry"><RouterView /></main>
   <OfficialWorkspace v-else-if="route.meta.requiresSession && currentScope" :scope="currentScope">
     <RouterView />
   </OfficialWorkspace>
   <div v-else-if="!route.meta.requiresSession">
     <header class="site-header">
       <RouterLink :to="{ name: 'login' }" class="brand">人才智库系统</RouterLink>
-      <RouterLink v-if="route.name === 'login'" :to="{ name: 'talent-workspace' }">产业人才智库演示</RouterLink>
     </header>
     <main>
       <RouterView />
@@ -54,6 +54,7 @@ body {
   background: #fff;
 }
 
+.login-entry {padding:0}
 .site-header a { color: #155562; }
 .brand { font-weight: 700; text-decoration: none; }
 main { padding: 0 clamp(1rem, 5vw, 3rem); }
