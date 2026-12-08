@@ -3,6 +3,11 @@ import { createPinia, disposePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory } from 'vue-router'
 import batch from '../../../tests/fixtures/contracts/batch.json'
+import mapping from '../../../tests/fixtures/contracts/mapping.json'
+import mappingRequired from '../../../tests/fixtures/contracts/mapping-required.json'
+import recent from '../../../tests/fixtures/contracts/recent-batches.json'
+import rows from '../../../tests/fixtures/contracts/rows.json'
+import publication from '../../../tests/fixtures/contracts/publication.json'
 import issue from '../../../tests/fixtures/contracts/issue.json'
 import fixture from '../../../tests/fixtures/contracts/session.json'
 import { mockFetch } from '../../tests/mocks/http'
@@ -51,6 +56,7 @@ describe('批次列表与上传', () => {
     view = undefined
     disposePinia(pinia)
     vi.useRealTimers()
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
 
@@ -76,7 +82,7 @@ describe('批次列表与上传', () => {
 
   async function click(page: VueWrapper, label: string) {
     const button = page.findAll('button').find((candidate) => candidate.text() === label)
-    expect(button).toBeDefined()
+    expect(button, label).toBeDefined()
     await button?.trigger('click')
     await flushPromises()
   }
@@ -89,6 +95,115 @@ describe('批次列表与上传', () => {
     await vi.dynamicImportSettled()
     await flushPromises()
   }
+
+  function observeDownload() {
+    const create = vi.fn((_file: Blob) => 'blob:import-template')
+    const revoke = vi.fn()
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = create
+      static revokeObjectURL = revoke
+    })
+    const save = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    return { create, revoke, save }
+  }
+
+  async function follow(page: VueWrapper, path: string) {
+    await page.get(`a[href="${path}"]`).trigger('click')
+    await flushPromises()
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe(path)
+  }
+
+  // Verifies: [REQ-02] [AC-02] [AC-25]
+  it.each([
+    ['XLSX', '', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', new Uint8Array([80, 75, 3, 4])],
+    ['CSV', '?format=csv', 'text/csv;charset=UTF-8', new TextEncoder().encode('企业名称,岗位名称')],
+  ] as const)('[AC-02] 下载 %s 标准模板使用本范围凭据及服务端文件字节', async (format, query, type, bytes) => {
+    const { create, revoke, save } = observeDownload()
+    fetchMock.mockResolvedValueOnce(Response.json(empty))
+    const page = await open()
+    fetchMock.mockResolvedValueOnce(new Response(bytes, { headers: { 'Content-Type': type } }))
+    await click(page, `下载 ${format} 模板`)
+    const [url, request] = fetchMock.mock.lastCall!
+    expect(url).toBe(`/api/scopes/${scopeId}/import-template${query}`)
+    expect(new Headers(request?.headers).get('Authorization')).toBe(`Bearer ${fixture.loginResponse.accessToken}`)
+    expect(create).toHaveBeenCalledTimes(1)
+    expect([...new Uint8Array(await create.mock.calls[0][0].arrayBuffer())]).toEqual([...bytes])
+    expect(save.mock.instances[0]).toMatchObject({ href: 'blob:import-template', download: `import-template.${format.toLowerCase()}` })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(revoke).toHaveBeenCalledWith('blob:import-template')
+  })
+
+  it('[AC-25] 模板下载被拒绝时提示权限不足和请求标识，保留已获准的最近任务', async () => {
+    const { create, save } = observeDownload()
+    fetchMock.mockResolvedValueOnce(Response.json(recent))
+    const page = await open()
+    fetchMock.mockResolvedValueOnce(Response.json({ ...forbidden, message: '受限模板信息' }, { status: 403 }))
+    await click(page, '下载 XLSX 模板')
+    expect(page.get('[role="alert"]').text()).toContain('权限不足')
+    expect(page.get('[role="alert"]').text()).toContain(forbidden.requestId)
+    expect(page.text()).not.toContain('受限模板信息')
+    expect(page.text()).toContain('standard.csv')
+    expect(create).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('[AC-25] 切换范围后旧模板响应不能触发下载', async () => {
+    const { create, save } = observeDownload()
+    fetchMock.mockResolvedValueOnce(Response.json(empty))
+    const page = await open()
+    const complete = pendingResponse()
+    await click(page, '下载 CSV 模板')
+    fetchMock.mockResolvedValueOnce(Response.json(empty))
+    await router.push('/scopes/102/imports')
+    await flushPromises()
+    complete(new Response('企业名称', { headers: { 'Content-Type': 'text/csv' } }))
+    await flushPromises()
+    expect(create).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
+    expect(page.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  // Verifies: [REQ-02] [AC-02] [AC-31]
+  it.each(recent.items)('[AC-31] 按文件名、批次标识、处理时间和状态打开 $status 的逐行结果', async (item) => {
+    fetchMock.mockResolvedValueOnce(Response.json(recent))
+    const page = await open()
+    expect(page.findAll('h2').map(heading => heading.text())).toContain('最近任务')
+    const entry = page.findAll('tbody tr').find(row => row.text().includes(item.fileName))
+    expect(entry?.text()).toContain(item.id)
+    expect(entry?.get('time').attributes('datetime')).toBe(item.processedAt)
+    expect(entry?.text()).toContain(item.status === 'COMMITTED' ? '导入成功' : '整批退回')
+    const row = item.status === 'COMMITTED'
+      ? { ...rows.items[0], publicationId: publication.detail.id }
+      : { rowNumber: 17, action: null, publicationId: null, fields: {}, sources: [], changes: [],
+        missingAnalysisFields: [], warnings: [], issues: rejection.issues }
+    fetchMock.mockResolvedValueOnce(Response.json(item))
+    fetchMock.mockResolvedValueOnce(Response.json({ ...empty, items: [row], total: 1 }))
+    await follow(page, `${listPath}/${item.id}`)
+    expect(page.get('tbody').text()).toContain(`第 ${row.rowNumber} 行`)
+    if (item.status === 'REJECTED') {
+      expect(page.get('tbody').text()).toContain(rejection.issues[0].message)
+      return
+    }
+    expect(page.get('tbody').text()).toContain('新增')
+    fetchMock.mockResolvedValueOnce(Response.json({ ...empty, items: [publication.detail], total: 1 }))
+    const publications = `/scopes/${scopeId}/recruitment-publications`
+    await follow(page, publications)
+    expect(page.text()).toContain(publication.detail.fields.jobTitle)
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      `${apiPath}?page=1&size=20`, `${apiPath}/${item.id}`, `${apiPath}/${item.id}/rows?page=1&size=20`,
+      `/api${publications}?page=1&size=20`,
+    ])
+  })
+
+  it('[AC-31] 历史批次文件名缺失时显示未记录并保留批次入口', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ ...empty, items: [batch.committed], total: 1 }))
+    const page = await open()
+    const row = page.get('tbody tr')
+    expect(row.text()).toContain('未记录')
+    expect(row.get('a').attributes('href')).toBe(`${listPath}/${batch.committed.id}`)
+  })
 
   it('[AC-02] 列表加载结束前只显示加载状态，成功空页显示空态', async () => {
     const complete = pendingResponse()
@@ -136,7 +251,7 @@ describe('批次列表与上传', () => {
 
     expect(router.currentRoute.value.query.page).toBe('2')
     expect(page.text()).toContain('第 2 / 2 页')
-    expect(page.text()).toContain('已生效')
+    expect(page.text()).toContain('导入成功')
     expect(page.find(`a[href="${listPath}/${latest.id}"]`).exists()).toBe(true)
     expect(page.find(`a[href="${listPath}/${batch.ready.id}"]`).exists()).toBe(false)
     expect(page.findAll('button').find((button) => button.text() === '下一页')?.attributes('disabled')).toBeDefined()
@@ -168,10 +283,11 @@ describe('批次列表与上传', () => {
     const page = await open()
     const file = new File(['synthetic'], name, { type })
     await chooseFile(page, file)
+    expect(page.get('form button[type=submit]').text()).toBe('新建导入')
     const complete = pendingResponse()
-    const preview = { ...batch.ready, id: '9007199254740993' }
-    fetchMock.mockResolvedValueOnce(Response.json(preview))
-    fetchMock.mockResolvedValueOnce(Response.json(empty))
+    const created = { ...mappingRequired, id: '9007199254740993' }
+    fetchMock.mockResolvedValueOnce(Response.json(created))
+    fetchMock.mockResolvedValueOnce(Response.json({ ...mapping, batchId: created.id }))
     try {
       await submitUpload(page)
       expect(page.text()).toContain('正在上传')
@@ -179,13 +295,14 @@ describe('批次列表与上传', () => {
       await page.get('form').trigger('submit')
       expect(fetchMock).toHaveBeenCalledTimes(2)
     } finally {
-      complete(Response.json(preview, { status: 201 }))
+      complete(Response.json(created, { status: 201 }))
     }
     await flushPromises()
     await vi.dynamicImportSettled()
     await flushPromises()
 
-    expect(router.currentRoute.value.path).toBe(`${listPath}/${preview.id}`)
+    expect(router.currentRoute.value.path).toBe(`${listPath}/${created.id}`)
+    expect(page.text()).toContain('待确认映射')
     const writes = fetchMock.mock.calls.filter(([, request]) => request?.method === 'POST')
     expect(writes).toHaveLength(1)
     const [url, request] = writes[0]
@@ -204,7 +321,7 @@ describe('批次列表与上传', () => {
     }))
     fetchMock.mockResolvedValueOnce(Response.json({
       ...empty, total: 1, items: [{
-        rowNumber: 17, action: null, publicationId: null, fields: {}, sources: [], changes: [], warnings: [],
+        rowNumber: 17, action: null, publicationId: null, fields: {}, sources: [], changes: [], missingAnalysisFields: [], warnings: [],
         issues: rejection.issues,
       }],
     }))
@@ -264,7 +381,7 @@ describe('批次列表与上传', () => {
     expect(router.currentRoute.value.path).toBe('/scopes/102/imports')
     expect(page.find('[role="alert"]').exists()).toBe(false)
     expect(page.text()).toContain('暂无导入批次')
-    expect(page.findAll('button').find((button) => button.text() === '上传并预览')?.attributes('disabled')).toBeDefined()
+    expect(page.findAll('button').find((button) => button.text() === '新建导入')?.attributes('disabled')).toBeDefined()
     expect(fetchMock.mock.lastCall?.[0]).toBe('/api/scopes/102/import-batches?page=1&size=20')
   })
 })

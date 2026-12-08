@@ -151,7 +151,7 @@ describe('预览过期与批次修订冲突', () => {
     await click('提交整批')
 
     expect(fetchMock.mock.calls[3]?.[1]?.body).toBe(JSON.stringify({ revision: refreshed.revision }))
-    expect(view.text()).toContain('已生效')
+    expect(view.text()).toContain('导入成功')
   })
 
   it('[AC-23] 其他 409 保留请求标识和错误提示', async () => {

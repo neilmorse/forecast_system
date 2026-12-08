@@ -1,6 +1,7 @@
 import type { Pinia } from 'pinia'
 import { createRouter, createWebHistory, type RouteLocationRaw, type Router, type RouterHistory } from 'vue-router'
 import type { SessionView } from '../api/types/session'
+import { useImportsStore } from '../stores/imports'
 import { useSessionStore } from '../stores/session'
 
 export function authorizedScope(session: SessionView | undefined, scopeId: unknown) {
@@ -70,6 +71,17 @@ export function createAppRouter(pinia: Pinia, history: RouterHistory = createWeb
     const scope = authorizedScope(session.session, to.params.scopeId)
     if (scope === undefined) return loginLocation(to.fullPath, 'scope-denied')
     session.selectScope(scope.id)
+  })
+
+  // Implements: [AC-25] [AC-27]. Keep the file when opening its batch from the upload page.
+  router.afterEach((to, from, failure) => {
+    if (failure || (from.name !== 'import-batches' && from.name !== 'import-batch')) return
+    if (to.name === from.name && to.params.scopeId === from.params.scopeId
+      && to.params.batchId === from.params.batchId) return
+    const imports = useImportsStore(pinia)
+    if (to.name === 'import-batch' && to.params.scopeId === imports.scopeId
+      && to.params.batchId === imports.batchId) return
+    imports.leaveImport()
   })
 
   return router

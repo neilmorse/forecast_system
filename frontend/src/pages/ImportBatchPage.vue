@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { HttpError } from '../api/http'
-import type { ImportRowView } from '../api/types/imports'
+import type { FieldConfirmation, ImportRowView, SaveMappingRequest } from '../api/types/imports'
+import FieldConfirmations from '../components/FieldConfirmations.vue'
+import ImportColumnMapping from '../components/ImportColumnMapping.vue'
 import ImportIssues from '../components/ImportIssues.vue'
 import { importBatchStatusLabel, importFieldLabel } from '../components/import-labels'
 import { useImportsStore } from '../stores/imports'
@@ -32,14 +34,23 @@ const pageCount = computed(() => rowPage.value === undefined
   ? 1
   : Math.max(1, Math.ceil(rowPage.value.total / rowPage.value.size)))
 const submitting = computed(() => imports.requests.submit.status === 'loading')
-const canSubmit = computed(() => batch.value?.status === 'READY'
-  && imports.requests.rows.status === 'succeeded' && !submitting.value
+const unsavedConfirmations = ref(false)
+watch(rowPage, () => { unsavedConfirmations.value = false }, { flush: 'sync' })
+const confirmationFailure = computed(() => imports.requests.confirm.error)
+const busy = computed(() => submitting.value || imports.requests.confirm.status === 'loading' || imports.requests.saveMapping.status === 'loading'
+  || imports.requests.preview.status === 'loading' || imports.requests.mapping.status === 'loading')
+const needsMapping = computed(() => batch.value?.status === 'MAPPING_REQUIRED' || batch.value?.status === 'PENDING_VALIDATION')
+const mappingFailure = computed(() => imports.requests.mapping.error ?? imports.requests.saveMapping.error ?? imports.requests.preview.error)
+const mappingIssues = computed(() => mappingFailure.value instanceof HttpError ? mappingFailure.value.issues : [])
+const reviewable = computed(() => batch.value?.status === 'READY' || batch.value?.status === 'REVIEW_REQUIRED')
+const canSubmit = computed(() => reviewable.value && !unsavedConfirmations.value
+  && imports.requests.rows.status === 'succeeded' && !busy.value
   && imports.submitConflictCode !== 'PREVIEW_STALE')
 const terminal = computed(() => batch.value?.status === 'COMMITTED' || batch.value?.status === 'REJECTED')
 
-// Implements: [AC-18] [AC-25]. Show the upload receipt only on its authorized batch route.
-const uploadRejection = computed(() => {
-  const { error } = imports.requests.upload
+// Implements: [AC-18] [AC-25]. Show the rejection receipt only on its authorized batch route.
+const rejection = computed(() => {
+  const error = imports.requests.preview.error ?? imports.requests.upload.error
   if (batch.value?.status !== 'REJECTED') return
   if (error instanceof HttpError && error.status === 422 && error.batchId === batchId.value) return error
 })
@@ -90,6 +101,59 @@ async function loadDetail() {
     // Active failures render from requests.detail. Load rows only after the detail is authorized.
     return
   }
+  if (isCurrentBatch(scope, id)) {
+    if (needsMapping.value) await loadMapping()
+    else await loadRows()
+  }
+}
+
+// Implements: [AC-18] [AC-24] [AC-27] [AC-28] [AC-30]
+async function loadMapping() {
+  if (!batch.value) return
+  try {
+    await imports.loadMapping(batch.value.id)
+  } catch {
+    // The active request supplies the scoped error below.
+  }
+}
+
+async function saveMapping(columns: SaveMappingRequest['columns']) {
+  const scope = scopeId.value
+  const id = batchId.value
+  try {
+    await imports.saveMapping(columns)
+  } catch {
+    // A rejected save keeps the current choices for correction.
+    return
+  }
+  if (!isCurrentBatch(scope, id)) return
+  if (terminal.value) await loadRows()
+  else if (!imports.mapping) await loadMapping()
+}
+
+async function preview(file?: File) {
+  const scope = scopeId.value
+  const id = batchId.value
+  try {
+    await imports.preview(file)
+  } catch (error) {
+    if (isCurrentBatch(scope, id) && imports.requests.preview.error === error && error instanceof HttpError
+      && error.status === 422 && error.code !== 'MISSING_REQUIRED_MAPPING' && error.batchId === id) await loadDetail()
+    return
+  }
+  if (isCurrentBatch(scope, id)) await loadRows()
+}
+
+// Implements: [AC-21] [AC-22] [AC-30]
+async function saveConfirmations(entries: FieldConfirmation[]) {
+  const scope = scopeId.value
+  const id = batchId.value
+  try {
+    await imports.saveConfirmations(entries)
+  } catch {
+    // requests.confirm retains the scoped error and refresh action.
+    return
+  }
   if (isCurrentBatch(scope, id)) await loadRows()
 }
 
@@ -121,7 +185,10 @@ async function submit() {
     }
     return
   }
-  if (isCurrentBatch(scope, id)) await loadRows()
+  if (!isCurrentBatch(scope, id)) return
+  if (imports.batchId && imports.batchId !== id) {
+    await router.replace({ name: 'import-batch', params: { scopeId: scope, batchId: imports.batchId } })
+  } else await loadRows()
 }
 </script>
 
@@ -156,15 +223,24 @@ async function submit() {
         :to="{ name: 'import-batches', params: { scopeId } }"
       >重新上传并预览</RouterLink>
       <button
-        v-else-if="imports.submitConflictCode === 'BATCH_REVISION_CONFLICT' && imports.requests.detail.status === 'idle'"
+        v-else-if="(imports.submitConflictCode === 'BATCH_REVISION_CONFLICT' || imports.submitConflictCode === 'PREVIEW_REQUIRED') && imports.requests.detail.status === 'idle'"
         type="button" @click="loadDetail"
       >刷新批次</button>
+    </div>
+
+    <div v-if="confirmationFailure" class="notice" role="alert">
+      <strong>{{ failureMessage(confirmationFailure, '保存核验失败') }}</strong>
+      <p v-if="requestId(confirmationFailure)">请求标识 {{ requestId(confirmationFailure) }}</p>
+      <button v-if="canRetryLoad(confirmationFailure)" @click="loadDetail">刷新批次</button>
     </div>
 
     <section v-if="batch" class="panel" aria-labelledby="summary-heading">
       <h2 id="summary-heading">{{ importBatchStatusLabel[batch.status] }}</h2>
       <p>批次 ID {{ batch.id }}</p>
       <p v-if="batch.completedAt">完成时间 <time :datetime="batch.completedAt">{{ batch.completedAt }}</time></p>
+      <RouterLink v-if="batch.status === 'COMMITTED'" :to="{ name: 'recruitment-publications', params: { scopeId } }">
+        查看招聘发布
+      </RouterLink>
       <dl class="counts" aria-label="批次计数">
         <div><dt>{{ terminal ? '生效新增' : '拟新增' }}</dt><dd>{{ batch.counts.insert }}</dd></div>
         <div><dt>{{ terminal ? '生效更新' : '拟更新' }}</dt><dd>{{ batch.counts.update }}</dd></div>
@@ -172,18 +248,35 @@ async function submit() {
         <div><dt>警告行数</dt><dd>{{ batch.counts.warningRows }}</dd></div>
         <div><dt>错误行数</dt><dd>{{ batch.counts.errorRows }}</dd></div>
       </dl>
-      <button v-if="batch.status === 'READY'" type="button" class="primary" :disabled="!canSubmit" @click="submit">
+      <p v-if="batch.status === 'REVIEW_REQUIRED'">仍有待核验字段，直接提交将整批退回。</p>
+      <button v-if="reviewable" type="button" class="primary" :disabled="!canSubmit" @click="submit">
         {{ submitting ? '正在提交…' : '提交整批' }}
       </button>
     </section>
 
-    <section v-if="uploadRejection" class="notice" aria-label="上传退回回执">
-      <p role="status">{{ uploadRejection.message }}</p>
-      <ImportIssues v-if="rowPage?.total === 0" :issues="uploadRejection.issues" />
-      <p v-if="uploadRejection.requestId">请求标识 {{ uploadRejection.requestId }}</p>
+    <ImportColumnMapping v-if="batch && imports.mapping && !terminal" class="panel"
+      :mapping="imports.mapping" :issues="mappingIssues" :busy="busy" :has-file="imports.hasFile"
+      :can-preview="batch.status !== 'MAPPING_REQUIRED'" @save="saveMapping" @preview="preview" />
+    <p v-if="imports.requests.mapping.status === 'loading'" role="status">正在加载列映射…</p>
+    <button v-if="batch && !terminal && !needsMapping && !imports.mapping" :disabled="busy" @click="loadMapping">查看或修改映射</button>
+    <div v-if="mappingFailure && !terminal" class="notice" role="alert">
+      <strong>{{ failureMessage(mappingFailure, '批次操作失败') }}</strong>
+      <ImportIssues :issues="mappingIssues" />
+      <p v-if="requestId(mappingFailure)">请求标识 {{ requestId(mappingFailure) }}</p>
+      <button v-if="canRetryLoad(mappingFailure) && !imports.mapping" @click="loadDetail">刷新批次</button>
+    </div>
+
+    <section v-if="rejection" class="notice" aria-label="批次退回回执">
+      <p role="status">{{ rejection.message }}</p>
+      <ImportIssues v-if="rowPage?.total === 0" :issues="rejection.issues" />
+      <p v-if="rejection.requestId">请求标识 {{ rejection.requestId }}</p>
     </section>
 
-    <section v-if="batch" class="panel" aria-labelledby="rows-heading">
+    <FieldConfirmations v-if="rowPage?.items.some(row => row.changes.length)" class="panel"
+      :rows="rowPage.items" :editable="reviewable" :busy="busy" @save="saveConfirmations"
+      @dirty="unsavedConfirmations = $event" />
+
+    <section v-if="batch && !needsMapping" class="panel" aria-labelledby="rows-heading">
       <h2 id="rows-heading">批次行</h2>
       <p v-if="imports.requests.rows.status === 'loading'" role="status">正在加载批次行…</p>
       <template v-else-if="rowPage">
@@ -193,7 +286,7 @@ async function submit() {
         <div v-else class="table-scroll">
           <table aria-labelledby="rows-heading">
             <thead>
-              <tr><th scope="col">行号</th><th scope="col">处理决定</th><th scope="col">获准字段</th><th scope="col">来源</th><th scope="col">行问题</th></tr>
+              <tr><th scope="col">行号</th><th scope="col">处理决定</th><th scope="col">获准字段</th><th scope="col">来源</th><th scope="col">分析缺项</th><th scope="col">行问题</th></tr>
             </thead>
             <tbody>
               <tr v-for="row in rowPage.items" :key="row.rowNumber">
@@ -214,7 +307,12 @@ async function submit() {
                   </dl>
                 </td>
                 <td>
-                  <ImportIssues :issues="row.issues" />
+                  <ul v-if="row.missingAnalysisFields.length" aria-label="分析缺项">
+                    <li v-for="field in row.missingAnalysisFields" :key="field">{{ importFieldLabel(field) }}</li>
+                  </ul>
+                </td>
+                <td>
+                  <ImportIssues aria-label="行问题" :issues="row.issues" />
                   <template v-if="row.warnings.length">
                     <strong>提示</strong>
                     <ImportIssues :issues="row.warnings" />
@@ -225,11 +323,11 @@ async function submit() {
           </table>
         </div>
         <nav v-if="pageCount > 1 || page > 1" class="pagination" aria-label="批次行分页">
-          <button type="button" :disabled="page <= 1 || submitting" @click="changePage(Math.min(page - 1, pageCount))">
+          <button type="button" :disabled="page <= 1 || busy || unsavedConfirmations" @click="changePage(Math.min(page - 1, pageCount))">
             上一页
           </button>
           <span>第 {{ page }} / {{ pageCount }} 页</span>
-          <button type="button" :disabled="page >= pageCount || submitting" @click="changePage(page + 1)">下一页</button>
+          <button type="button" :disabled="page >= pageCount || busy || unsavedConfirmations" @click="changePage(page + 1)">下一页</button>
         </nav>
       </template>
     </section>

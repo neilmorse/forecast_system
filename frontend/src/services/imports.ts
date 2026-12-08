@@ -1,6 +1,10 @@
 import { request } from '../api/http'
-import type { Issue } from '../api/types/error'
-import type { ImportBatchView, ImportRowView, SubmitImportRequest } from '../api/types/imports'
+import { isIssue, projectIssue, type Issue } from '../api/types/error'
+import {
+  analysisFieldNames, type AnalysisField, type ColumnMapping, type ConfirmationsRequest, type FieldChange, type ImportBatchView, type ImportRowView,
+  type ImportTemplateFormat, type MappingTarget, type MappingView, type SaveMappingRequest, type SubmitImportRequest,
+} from '../api/types/imports'
+import { publicationFieldNames, sourceFieldNames } from '../api/types/publications'
 import type { Page, PageRequest } from '../api/types/page'
 import { invalidResponse, mapPage, mapPublicationFields, mapSources, responseCount, responseRecord } from './response'
 
@@ -10,16 +14,18 @@ function importBatchesPath(scopeId: string): `/${string}` {
 
 // Implements: [REQ-02] [AC-02] [AC-18] [INV-07]
 function mapImportBatch(value: unknown): ImportBatchView {
-  const { id, scopeId, status, revision, createdAt, completedAt, counts } = responseRecord(value, 'ImportBatchView')
+  const { id, scopeId, status, revision, fileName, processedAt, createdAt, completedAt, counts } = responseRecord(value, 'ImportBatchView')
   if (typeof id !== 'string' || typeof scopeId !== 'string' || typeof revision !== 'string'
+    || (fileName !== null && typeof fileName !== 'string') || typeof processedAt !== 'string'
     || typeof createdAt !== 'string' || (completedAt !== null && typeof completedAt !== 'string')
-    || (status !== 'REVIEW_REQUIRED' && status !== 'READY' && status !== 'REJECTED' && status !== 'COMMITTED')) {
+    || (status !== 'MAPPING_REQUIRED' && status !== 'PENDING_VALIDATION'
+      && status !== 'REVIEW_REQUIRED' && status !== 'READY' && status !== 'REJECTED' && status !== 'COMMITTED')) {
     invalidResponse('ImportBatchView')
   }
 
   const result = responseRecord(counts, 'ImportBatchView.counts')
   return {
-    id, scopeId, status, revision, createdAt, completedAt,
+    id, scopeId, status, revision, fileName, processedAt, createdAt, completedAt,
     counts: {
       insert: responseCount(result.insert, 'ImportBatchView.counts.insert'),
       update: responseCount(result.update, 'ImportBatchView.counts.update'),
@@ -32,36 +38,101 @@ function mapImportBatch(value: unknown): ImportBatchView {
 
 // Implements: [AC-18]
 function mapIssues(value: unknown): Issue[] {
-  if (!Array.isArray(value)) invalidResponse('Issue[]')
-  return value.map((item) => {
-    const { code, message, rowNumber, field } = responseRecord(item, 'Issue')
-    if (typeof code !== 'string' || typeof message !== 'string'
-      || (field !== undefined && typeof field !== 'string')
-      || (rowNumber !== undefined && (typeof rowNumber !== 'number' || !Number.isInteger(rowNumber) || rowNumber < 1))) {
-      invalidResponse('Issue')
-    }
-    return {
-      code, message,
-      ...(rowNumber === undefined ? {} : { rowNumber }),
-      ...(field === undefined ? {} : { field }),
-    }
-  })
+  if (!Array.isArray(value) || !value.every(isIssue)) invalidResponse('Issue[]')
+  return value.map(projectIssue)
+}
+
+function isField<T extends string>(names: readonly T[], value: unknown): value is T {
+  return typeof value === 'string' && (names as readonly string[]).includes(value)
+}
+
+// Implements: [AC-02] [AC-24]. Keep only the authorized change and its confirmation.
+function mapChange(value: unknown): FieldChange {
+  const { field, previousValue, proposedValue, confirmation } = responseRecord(value, 'FieldChange')
+  if (!isField(publicationFieldNames, field)
+    || (previousValue !== null && typeof previousValue !== 'string')
+    || (proposedValue !== null && typeof proposedValue !== 'string')) invalidResponse('FieldChange')
+  if (confirmation === null) return { field, previousValue, proposedValue, confirmation }
+  const { basis, confirmedBy, confirmedAt } = responseRecord(confirmation, 'Confirmation')
+  if (typeof basis !== 'string' || typeof confirmedBy !== 'string' || typeof confirmedAt !== 'string') {
+    invalidResponse('Confirmation')
+  }
+  return { field, previousValue, proposedValue, confirmation: { basis, confirmedBy, confirmedAt } }
 }
 
 // Implements: [AC-02] [AC-18] [INV-01]
 function mapImportRow(value: unknown): ImportRowView {
-  const { rowNumber, action, publicationId, fields, sources, changes, warnings, issues } =
+  const { rowNumber, action, publicationId, fields, sources, changes, missingAnalysisFields, warnings, issues } =
     responseRecord(value, 'ImportRowView')
   if (typeof rowNumber !== 'number' || !Number.isInteger(rowNumber) || rowNumber < 1
     || (action !== null && action !== 'INSERT' && action !== 'UPDATE' && action !== 'SKIP')
     || (publicationId !== null && typeof publicationId !== 'string') || !Array.isArray(changes)) {
     invalidResponse('ImportRowView')
   }
+  if (!Array.isArray(missingAnalysisFields)
+    || !missingAnalysisFields.every((field): field is AnalysisField => isField(analysisFieldNames, field))) {
+    invalidResponse('ImportRowView.missingAnalysisFields')
+  }
   return {
-    rowNumber, action, publicationId, changes,
+    rowNumber, action, publicationId, changes: changes.map(mapChange), missingAnalysisFields,
     fields: mapPublicationFields(fields), sources: mapSources(sources),
     warnings: mapIssues(warnings), issues: mapIssues(issues),
   }
+}
+
+// Implements: [AC-02] [AC-24] [AC-27]
+export function downloadImportTemplate(scopeId: string, accessToken: string, format?: ImportTemplateFormat): Promise<Blob> {
+  const path = `/scopes/${encodeURIComponent(scopeId)}/import-template` as const
+  return request(format ? `${path}?format=${format}` : path, {
+    accessToken,
+    binaryMediaType: format === 'csv' ? 'text/csv' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  })
+}
+
+const mappingTargets: readonly MappingTarget[] = [...publicationFieldNames, ...sourceFieldNames]
+
+function mapColumn(value: unknown): ColumnMapping {
+  const { sourceIndex, sourceName, targetField, matchMethod, confirmed, sampleValues } = responseRecord(value, 'ColumnMapping')
+  if (typeof sourceIndex !== 'number' || !Number.isSafeInteger(sourceIndex) || sourceIndex < 1
+    || (sourceName !== null && typeof sourceName !== 'string')
+    || (targetField !== null && !isField(mappingTargets, targetField))
+    || (matchMethod !== 'SAME_NAME' && matchMethod !== 'MANUAL' && matchMethod !== 'UNMATCHED')
+    || typeof confirmed !== 'boolean' || !Array.isArray(sampleValues) || !sampleValues.every(v => typeof v === 'string')) {
+    invalidResponse('ColumnMapping')
+  }
+  return { sourceIndex, sourceName, targetField, matchMethod, confirmed, sampleValues }
+}
+
+function mapMapping(value: unknown, expectedBatchId: string): MappingView {
+  const { batchId, revision, columns } = responseRecord(value, 'MappingView')
+  if (batchId !== expectedBatchId || typeof revision !== 'string' || !Array.isArray(columns)) invalidResponse('MappingView')
+  return { batchId, revision, columns: columns.map(mapColumn) }
+}
+
+// Implements: [AC-24] [AC-27]
+export async function getImportMapping(scopeId: string, batchId: string, accessToken: string): Promise<MappingView> {
+  const path = `${importBatchesPath(scopeId)}/${encodeURIComponent(batchId)}/mapping` as const
+  return mapMapping(await request(path, { accessToken }), batchId)
+}
+
+// Implements: [AC-27] [AC-28]. Send only the selection for each source column.
+export async function saveImportMapping(
+  scopeId: string, batchId: string, { revision, columns }: SaveMappingRequest, accessToken: string,
+): Promise<MappingView> {
+  const body = { revision, columns: columns.map(({ sourceIndex, targetField, identityBasis }) => ({ sourceIndex, targetField, identityBasis })) }
+  const path = `${importBatchesPath(scopeId)}/${encodeURIComponent(batchId)}/mapping` as const
+  return mapMapping(await request(path, { method: 'PUT', accessToken, body }), batchId)
+}
+
+// Implements: [AC-02] [AC-27] [AC-28]
+export async function previewImportBatch(
+  scopeId: string, batchId: string, file: File, revision: string, accessToken: string,
+): Promise<ImportBatchView> {
+  const body = new FormData()
+  body.append('file', file)
+  body.append('revision', revision)
+  const path = `${importBatchesPath(scopeId)}/${encodeURIComponent(batchId)}/preview` as const
+  return mapImportBatch(await request(path, { method: 'POST', accessToken, body }))
 }
 
 // Implements: [REQ-02] [AC-02] [AC-18]
@@ -100,4 +171,13 @@ export async function submitImportBatch(
   const body: SubmitImportRequest = { revision }
   const path = `${importBatchesPath(scopeId)}/${encodeURIComponent(batchId)}/submit` as const
   return mapImportBatch(await request(path, { method: 'POST', accessToken, body }))
+}
+
+// Implements: [AC-21] [AC-22] [AC-30]
+export async function saveConfirmations(
+  scopeId: string, batchId: string, { revision, confirmations }: ConfirmationsRequest, accessToken: string,
+): Promise<ImportBatchView> {
+  const path = `${importBatchesPath(scopeId)}/${encodeURIComponent(batchId)}/confirmations` as const
+  const body = { revision, confirmations: confirmations.map(({ rowNumber, field, basis }) => ({ rowNumber, field, basis })) }
+  return mapImportBatch(await request(path, { method: 'PUT', accessToken, body }))
 }

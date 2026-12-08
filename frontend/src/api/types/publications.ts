@@ -1,6 +1,6 @@
 // Implements: [REQ-02] [AC-02] [AC-24] [INV-01]
 export const publicationFieldNames = [
-  'companyName', 'jobTitle', 'publishedOn', 'headcount', 'region', 'education',
+  'companyName', 'jobTitle', 'publishedOn', 'headcount', 'region', 'workCity', 'industryCategory', 'education',
   'experience', 'salary', 'descriptionExcerpt', 'skillRequirements', 'toolRequirements',
   'engineeringCapabilities',
 ] as const

@@ -3,6 +3,10 @@ import { createPinia, disposePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory } from 'vue-router'
 import batch from '../../../tests/fixtures/contracts/batch.json'
+import mapping from '../../../tests/fixtures/contracts/mapping.json'
+import working from '../../../tests/fixtures/contracts/mapping-required.json'
+import missing from '../../../tests/fixtures/contracts/missing-mapping.json'
+import analysisRow from '../../../tests/fixtures/contracts/analysis-row.json'
 import issue from '../../../tests/fixtures/contracts/issue.json'
 import rows from '../../../tests/fixtures/contracts/rows.json'
 import fixture from '../../../tests/fixtures/contracts/session.json'
@@ -29,7 +33,7 @@ function rejectedRows(index: number) {
   return {
     page: Math.ceil((rowNumber - 1) / 20), size: 20, total: 100,
     items: [{
-      rowNumber, action: null, publicationId: null, fields: {}, sources: [], changes: [], warnings: [],
+      rowNumber, action: null, publicationId: null, fields: {}, sources: [], changes: [], missingAnalysisFields: [], warnings: [],
       issues: [{
         code: index === 2 ? 'MISSING_PROVENANCE' : 'INVALID_FIELD',
         rowNumber, field: ['companyName', 'headcount', 'originalUrl'][index], message: reason,
@@ -91,6 +95,100 @@ describe('批次预览与整批提交', () => {
     return fetchMock.mock.calls.map(([url, options]) => [options?.method, url])
   }
 
+  // Verifies: [AC-18] [AC-24] [AC-27] [AC-28] [AC-29] [AC-30]
+  it('[AC-27] 重名源列按位置选择，重复目标标记每个冲突列，保留选择后修正并保存', async () => {
+    respondDetail(working, mapping)
+    const page = await open()
+    expect(requested()).toEqual([['GET', apiPath], ['GET', `${apiPath}/mapping`]])
+    const selects = () => page.findAll('select')
+    expect(selects()).toHaveLength(mapping.columns.length)
+    expect(page.text()).toContain('同名')
+    expect(page.text()).toContain('未确认')
+    expect(page.text()).toContain('合成岗位证据来源')
+    expect(page.findAll('tr').filter(row => row.find('select').exists() && row.text().includes('地点'))).toHaveLength(2)
+    for (const i of [3, 4]) await selects()[i].setValue('region')
+    const issues = [4, 5].map(sourceIndex => ({ sourceIndex, code: 'DUPLICATE_TARGET_MAPPING', field: 'region', message: '目标重复' }))
+    fetchMock.mockResolvedValueOnce(Response.json({ ...missing, code: 'DUPLICATE_TARGET_MAPPING', issues }, { status: 422 }))
+    await click(page, '保存映射')
+    expect(selects().filter(select => select.attributes('aria-invalid') === 'true')
+      .map(select => select.element.value)).toEqual(['region', 'region'])
+    await selects()[4].setValue('workCity')
+    const saved = { ...mapping, revision: '2', columns: mapping.columns.map((col, i) => ({
+      ...col, targetField: i === 3 ? 'region' : i === 4 ? 'workCity' : col.targetField, confirmed: true,
+    })) }
+    fetchMock.mockResolvedValueOnce(Response.json(saved))
+    fetchMock.mockResolvedValueOnce(Response.json({ ...working, status: 'PENDING_VALIDATION', revision: '2' }))
+    await click(page, '保存映射')
+    const puts = fetchMock.mock.calls.filter(([, r]) => r?.method === 'PUT')
+    expect(puts).toHaveLength(2)
+    expect(JSON.parse(String(puts[1][1]?.body))).toEqual({ revision: '1', columns: saved.columns.map(({sourceIndex,targetField}) => ({sourceIndex,targetField})) })
+    expect(page.text()).toContain('已确认')
+    expect(page.findAll('[aria-invalid="true"]')).toHaveLength(0)
+  })
+
+  async function chooseOriginal(page: VueWrapper) {
+    const input = page.get('input[type=file]')
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [new File(['synthetic'], 'standard.csv')] })
+    await input.trigger('change')
+  }
+
+  it.each(['FILE_MISMATCH', 'MISSING_REQUIRED_MAPPING', 'INVALID_FIELD'])(
+    '[AC-18][AC-28] 重传遇到 %s 区分同批纠正和已退回的行问题', async code => {
+      const pending = { ...working, status: 'PENDING_VALIDATION' }
+      respondDetail(pending, mapping)
+      const page = await open()
+      await chooseOriginal(page)
+      const rowError = code === 'INVALID_FIELD'
+      const response = rowError ? { ...missing, code: 'UNPROCESSABLE_ENTITY', issues: rejectedRows(0).items[0].issues }
+        : code === 'FILE_MISMATCH' ? { ...missing, code, message: '重传文件摘要不符', issues: [] } : missing
+      fetchMock.mockResolvedValueOnce(Response.json(response, { status: code === 'FILE_MISMATCH' ? 409 : 422 }))
+      if (rowError) respondDetail(rejected, rejectedRows(0))
+      await click(page, '校验预览')
+      expect(router.currentRoute.value.path).toBe(path)
+      expect(page.findAll('button').some(button => button.text() === '提交整批')).toBe(false)
+      if (rowError) {
+        expect(page.text()).toContain('整批退回')
+        expect(page.text()).toContain(response.requestId)
+        expect(page.text()).toContain(`第 ${problems[0].rowNumber} 行`)
+        expect(page.text()).toContain(problems[0].reason)
+      } else {
+        expect(page.text()).toContain(code === 'FILE_MISMATCH' ? '重新选择原文件' : '缺少来源渠道映射')
+        expect(page.findAll('select')).toHaveLength(mapping.columns.length)
+        if (code === 'FILE_MISMATCH') {
+          expect(findButton(page, '校验预览').attributes('disabled')).toBeDefined()
+          await chooseOriginal(page)
+          respondDetail(batch.ready, rows)
+          await click(page, '校验预览')
+          expect(findButton(page, '提交整批').attributes('disabled')).toBeUndefined()
+        }
+      }
+    },
+  )
+
+  it('[AC-30] 旧修订被拒后重查本批，以当前映射继续并清除失效提示', async () => {
+    respondDetail(working, mapping)
+    const page = await open()
+    fetchMock.mockResolvedValueOnce(Response.json(issue.staleRevision, { status: 409 }))
+    await click(page, '保存映射')
+    expect(page.text()).toContain(issue.staleRevision.message)
+    respondDetail({ ...working, status: 'PENDING_VALIDATION', revision: '2' }, { ...mapping, revision: '2' })
+    await click(page, '刷新批次')
+    expect(page.text()).toContain('待校验')
+    expect(page.find('[role=alert]').exists()).toBe(false)
+    expect(findButton(page, '保存映射').attributes('disabled')).toBeUndefined()
+  })
+
+  it('[AC-24][AC-29] 分析缺项仅列服务端获准项，日期未知仍可提交', async () => {
+    respondDetail(batch.ready, { ...rows, items: [analysisRow, { ...analysisRow, rowNumber: 3, missingAnalysisFields: ['publishedOn'] }] })
+    const page = await open()
+    const results = page.findAll('tbody tr')
+    expect(results.map(row => row.findAll('[aria-label="分析缺项"] li').map(li => li.text()))).toEqual([
+      ['工作城市', '行业分类', '技能要求', '原始发布日期'], ['原始发布日期'],
+    ])
+    expect(results[0].text()).toMatch(/原始发布日期\s*未知/)
+    expect(findButton(page, '提交整批').attributes('disabled')).toBeUndefined()
+  })
+
   it('[AC-02] READY 预览展示授权字段、来源、精确人数和未知值，打开页面只查询', async () => {
     respondDetail(batch.ready, {
       ...rows,
@@ -148,13 +246,13 @@ describe('批次预览与整批提交', () => {
       await pending.trigger('click')
       expect(requested()).toEqual([['GET', apiPath], ['GET', rowsPath(1)], ['POST', `${apiPath}/submit`]])
       expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(JSON.stringify({ revision }))
-      expect(page.text()).not.toContain('已生效')
+      expect(page.text()).not.toContain('导入成功')
     } finally {
       complete(Response.json(committed))
     }
     await flushPromises()
 
-    expect(page.text()).toContain('已生效')
+    expect(page.text()).toContain('导入成功')
     const counts = page.get('dl[aria-label="批次计数"]').text()
     expect(counts).toMatch(/生效新增\s*7/)
     expect(counts).toMatch(/生效更新\s*0/)

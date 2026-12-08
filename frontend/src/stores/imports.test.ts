@@ -1,5 +1,10 @@
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory } from 'vue-router'
+import { createAppRouter } from '../router'
+import mappingRequired from '../../../tests/fixtures/contracts/mapping-required.json'
+import duplicateTarget from '../../../tests/fixtures/contracts/duplicate-target.json'
+import missingMapping from '../../../tests/fixtures/contracts/missing-mapping.json'
 import batch from '../../../tests/fixtures/contracts/batch.json'
 import issue from '../../../tests/fixtures/contracts/issue.json'
 import rows from '../../../tests/fixtures/contracts/rows.json'
@@ -62,6 +67,169 @@ describe('M1 导入 Store', () => {
     fetchMock.mockResolvedValueOnce(Response.json(rows))
     await expect(store.loadRows(ready.id, pagination)).resolves.toBeUndefined()
   }
+
+  const pending = { ...mappingRequired, status: 'PENDING_VALIDATION', revision: '9007199254740994' }
+  const previewed = { ...ready, id: mappingRequired.id }
+  const targets = ['companyName', 'jobTitle', 'sourceChannel', 'obtainedAt', 'provenance'] as const
+  const columns = targets.map((targetField, index) => ({ sourceIndex: index + 1, targetField }))
+
+  const headers = ['企业名称', '岗位名称', '来源渠道', '取得时间', '出处']
+  const savedMapping = {
+    batchId: pending.id, revision: pending.revision,
+    columns: columns.map((column, i) => ({ ...column, sourceName: headers[i],
+      confirmed: true, matchMethod: 'SAME_NAME', sampleValues: [] })),
+  }
+
+  async function uploadForMapping() {
+    const file = new File([headers.join(',') + '\n合成设备公司,工程师,合成招聘公告甲,2026-11-26T09:02:00+08:00,合成授权交付'],
+      mappingRequired.fileName)
+    fetchMock.mockResolvedValueOnce(Response.json(mappingRequired, { status: 201 }))
+    await store.upload(file)
+    return file
+  }
+
+  // Verifies: [AC-25] [AC-27] [AC-28] [AC-30]
+  it('[AC-27][AC-30] 上传进入待映射，保存后用原文件和服务端修订号重传，提交后释放文件', async () => {
+    const write = vi.spyOn(Storage.prototype, 'setItem')
+    const file = await uploadForMapping()
+    expect(store.batch).toEqual(mappingRequired)
+    expect(store.hasFile).toBe(true)
+    fetchMock.mockResolvedValueOnce(Response.json(savedMapping))
+    fetchMock.mockResolvedValueOnce(Response.json(pending))
+    await store.saveMapping(columns)
+    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({ revision: mappingRequired.revision, columns })
+    expect(store.batch).toEqual(pending)
+    fetchMock.mockResolvedValueOnce(Response.json(previewed))
+    await store.preview()
+    const [url, request] = fetchMock.mock.lastCall!
+    expect(url).toBe(`${path(scopeA.id)}/${mappingRequired.id}/preview`)
+    const form = request!.body as FormData
+    expect(form.get('file')).toBe(file)
+    expect(form.get('revision')).toBe(pending.revision)
+    expect(store.batch).toEqual(previewed)
+    fetchMock.mockResolvedValueOnce(Response.json({ ...batch.committed, id: mappingRequired.id }))
+    await store.submit()
+    expect(store.hasFile).toBe(false)
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it('[AC-27][AC-28] 刷新后重查本批，选错同名文件后可重选原文件并重试', async () => {
+    const original = await uploadForMapping()
+    disposePinia(pinia)
+    pinia = createPinia()
+    setActivePinia(pinia)
+    session = useSessionStore()
+    store = useImportsStore()
+    fetchMock.mockResolvedValueOnce(Response.json(loginResponse))
+    await session.login(sessionFixture.loginRequest)
+    session.selectScope(scopeA.id)
+    fetchMock.mockResolvedValueOnce(Response.json(pending))
+    await store.loadBatch(pending.id)
+    fetchMock.mockClear()
+    await expect(store.preview()).rejects.toThrow('重新选择原文件')
+    expect(fetchMock).not.toHaveBeenCalled()
+    const wrong = new File(['different'], original.name)
+    const mismatch = { ...issue.staleRevision, code: 'FILE_MISMATCH', batchId: pending.id }
+    fetchMock.mockResolvedValueOnce(Response.json(mismatch, { status: 409 }))
+    await expect(store.preview(wrong)).rejects.toMatchObject({ code: 'FILE_MISMATCH' })
+    expect((fetchMock.mock.lastCall![1]!.body as FormData).get('file')).toBe(wrong)
+    expect(store.batch).toEqual(pending)
+    expect(store.hasFile).toBe(false)
+    const reselected = new File([original], original.name)
+    fetchMock.mockResolvedValueOnce(Response.json(previewed))
+    await store.preview(reselected)
+    const form = fetchMock.mock.lastCall![1]!.body as FormData
+    expect(form.get('file')).toBe(reselected)
+    expect(form.get('revision')).toBe(pending.revision)
+    expect(store.batch).toEqual(previewed)
+  })
+
+  it('[AC-27][AC-28] 缺必要映射或保存重复目标均保留文件和原修订', async () => {
+    await uploadForMapping()
+    fetchMock.mockResolvedValueOnce(Response.json(duplicateTarget, { status: 422 }))
+    const repeatedTargets = ['region', 'workCity', 'region', 'workCity', 'provenance'] as const
+    await expect(store.saveMapping(repeatedTargets.map((targetField, i) => ({ sourceIndex: i + 1, targetField }))))
+      .rejects.toMatchObject({ code: duplicateTarget.code })
+    fetchMock.mockResolvedValueOnce(Response.json(missingMapping, { status: 422 }))
+    await expect(store.preview()).rejects.toMatchObject({ code: missingMapping.code })
+    expect(store.batch).toEqual(mappingRequired)
+    expect(store.hasFile).toBe(true)
+  })
+
+  it.each(['切换范围', '登出', '切换批次'] as const)(
+    '[AC-25][AC-30] %s释放文件，迟到的预览不能恢复旧批次', async (event) => {
+      await uploadForMapping()
+      const complete = pendingResponse()
+      const result = store.preview().catch((error: unknown) => error)
+      if (event === '切换范围') session.selectScope(scopeB.id)
+      if (event === '登出') {
+        fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }))
+        await session.logout()
+      } else {
+        fetchMock.mockResolvedValueOnce(Response.json({ ...pending, id: '77', scopeId: session.selectedScopeId }))
+        await store.loadBatch('77')
+      }
+      expect(store.hasFile).toBe(false)
+      complete(Response.json(previewed))
+      await expect(result).resolves.toMatchObject({ message: '导入请求已失效' })
+      expect(store.batchId).toBe(event === '登出' ? undefined : '77')
+      expect(store.hasFile).toBe(false)
+    },
+  )
+
+  it.each(['import-batches', 'recruitment-publications'])(
+    '[AC-25][AC-27] 列表进入本批沿用文件，离开本批到 %s 后释放并忽略迟到的保存响应', async (name) => {
+      const router = createAppRouter(pinia, createMemoryHistory())
+      await router.push({ name: 'import-batches', params: { scopeId: scopeA.id } })
+      await uploadForMapping()
+      await router.push({ name: 'import-batch', params: { scopeId: scopeA.id, batchId: mappingRequired.id } })
+      expect(store.hasFile).toBe(true)
+      const complete = pendingResponse()
+      const result = store.saveMapping(columns).catch((error: unknown) => error)
+      await router.push({ name, params: { scopeId: scopeA.id } })
+      expect(store.hasFile).toBe(false)
+      const count = fetchMock.mock.calls.length
+      complete(Response.json(savedMapping))
+      await expect(result).resolves.toMatchObject({ message: '导入请求已失效' })
+      expect(fetchMock).toHaveBeenCalledTimes(count)
+      expect(store.batch).toBeUndefined()
+    },
+  )
+
+  it.each([403, 404])('[AC-25] 重传时授权拒绝 %i 清除原文件和批次', async (status) => {
+    await uploadForMapping()
+    fetchMock.mockResolvedValueOnce(Response.json({ ...unavailable, code: status === 403 ? 'FORBIDDEN' : 'NOT_FOUND' }, { status }))
+    await expect(store.preview()).rejects.toMatchObject({ status })
+    expect(store.hasFile).toBe(false)
+    expect(store.batchId).toBeUndefined()
+  })
+
+  it('[AC-30] 修订号冲突后须重查本批，再以当前修订号和原文件重传', async () => {
+    const original = await uploadForMapping()
+    fetchMock.mockResolvedValueOnce(Response.json(issue.staleRevision, { status: 409 }))
+    await expect(store.preview()).rejects.toMatchObject({ code: 'BATCH_REVISION_CONFLICT' })
+    expect(store.revision).toBeUndefined()
+    expect(store.hasFile).toBe(true)
+    fetchMock.mockResolvedValueOnce(Response.json(pending))
+    await store.loadBatch(pending.id)
+    fetchMock.mockResolvedValueOnce(Response.json(previewed))
+    await store.preview()
+    const form = fetchMock.mock.lastCall![1]!.body as FormData
+    expect(form.get('file')).toBe(original)
+    expect(form.get('revision')).toBe(pending.revision)
+  })
+
+  it('[AC-28] 重传行错误并退回后释放原文件，保留可查询批次与行问题', async () => {
+    await uploadForMapping()
+    const rejected = { ...issue.rejectedTemplate, issues: [
+      { code: 'INVALID_FIELD', rowNumber: 2, field: 'jobTitle', message: '岗位名称必填' },
+    ] }
+    fetchMock.mockResolvedValueOnce(Response.json(rejected, { status: 422 }))
+    await expect(store.preview()).rejects.toMatchObject(rejected)
+    expect(store.hasFile).toBe(false)
+    expect(store.batchId).toBe(rejected.batchId)
+    expect(store.revision).toBeUndefined()
+  })
 
   it.each(['valid.xlsx', 'valid.csv'])('[AC-02] %s 上传后使用服务端批次 ID 与修订号', async (name) => {
     const complete = pendingResponse()
@@ -174,7 +342,7 @@ describe('M1 导入 Store', () => {
       total: 3,
       items: problems.map((problem) => ({
         rowNumber: problem.rowNumber, action: null, publicationId: null, fields: {},
-        sources: [], changes: [], warnings: [], issues: [problem],
+        sources: [], changes: [], missingAnalysisFields: [], warnings: [], issues: [problem],
       })),
     }
     fetchMock.mockResolvedValueOnce(Response.json(rejected))
@@ -225,7 +393,7 @@ describe('M1 导入 Store', () => {
     expect(store.batch).toBeUndefined()
     expect(store.revision).toBeUndefined()
     expect(store.rows).toBeUndefined()
-    expect(Object.values(store.requests)).toEqual(Array(5).fill({ status: 'idle' }))
+    expect(Object.values(store.requests).every(({ status }) => status === 'idle')).toBe(true)
 
     const otherPage = { ...batches, items: [{ ...ready, scopeId: scopeB.id, id: '77' }] }
     fetchMock.mockResolvedValueOnce(Response.json(otherPage))

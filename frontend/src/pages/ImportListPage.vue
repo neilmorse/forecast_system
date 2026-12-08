@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, shallowRef, watch } from 'vue'
+import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { HttpError } from '../api/http'
+import { downloadImportTemplate } from '../services/imports'
+import { useSessionStore } from '../stores/session'
 import ImportIssues from '../components/ImportIssues.vue'
 import { importBatchStatusLabel } from '../components/import-labels'
 import { useImportsStore } from '../stores/imports'
@@ -10,7 +12,11 @@ const pageSize = 20
 const route = useRoute()
 const router = useRouter()
 const imports = useImportsStore()
+const session = useSessionStore()
 const file = shallowRef<File>()
+const templateRequest = shallowRef<{ status: 'loading' } | { status: 'failed'; error: unknown }>()
+const templateError = computed(() => templateRequest.value?.status === 'failed' ? templateRequest.value.error : undefined)
+const templateForbidden = computed(() => templateError.value instanceof HttpError && templateError.value.status === 403)
 const scopeId = computed(() => typeof route.params.scopeId === 'string' ? route.params.scopeId : undefined)
 const page = computed(() => {
   const value = route.query.page
@@ -54,6 +60,37 @@ async function loadList() {
 watch([scopeId, page], loadList, { immediate: true })
 watch(scopeId, () => { file.value = undefined })
 
+// Implements: [REQ-02] [AC-02] [AC-25]
+function clearTemplateRequest() {
+  templateRequest.value = undefined
+}
+watch([scopeId, () => session.accessToken], clearTemplateRequest, { flush: 'sync' })
+onScopeDispose(clearTemplateRequest)
+
+async function downloadTemplate(format?: 'csv') {
+  const scope = scopeId.value
+  const token = session.accessToken
+  if (!scope || !token || !isCurrentList(scope) || templateRequest.value?.status === 'loading') return
+  const pending = { status: 'loading' } as const
+  templateRequest.value = pending
+  try {
+    const template = await downloadImportTemplate(scope, token, format)
+    if (templateRequest.value !== pending) return
+    const link = document.createElement('a')
+    link.download = `import-template.${format ?? 'xlsx'}`
+    link.href = URL.createObjectURL(template)
+    try {
+      link.click()
+    } finally {
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 0)
+    }
+    clearTemplateRequest()
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 401) session.invalidateSession(token)
+    if (templateRequest.value === pending) templateRequest.value = { status: 'failed', error }
+  }
+}
+
 async function changePage(next: number) {
   await router.push({
     name: 'import-batches',
@@ -92,6 +129,20 @@ async function upload() {
     <h1>导入批次</h1>
     <div><RouterLink :to="{ name: 'recruitment-publications', params: { scopeId } }">查看招聘发布</RouterLink></div>
 
+    <section class="panel" aria-labelledby="template-heading">
+      <h2 id="template-heading">标准模板</h2>
+      <div class="templates">
+        <button type="button" :disabled="templateRequest?.status === 'loading'" @click="downloadTemplate()">下载 XLSX 模板</button>
+        <button type="button" :disabled="templateRequest?.status === 'loading'" @click="downloadTemplate('csv')">下载 CSV 模板</button>
+      </div>
+      <p v-if="templateRequest?.status === 'loading'" role="status">正在下载模板…</p>
+      <div v-if="templateRequest?.status === 'failed'" class="failure" role="alert">
+        <strong>{{ templateForbidden ? '权限不足，无法下载模板' : '模板下载失败' }}</strong>
+        <p v-if="!templateForbidden">{{ errorMessage(templateError) }}</p>
+        <p v-if="requestId(templateError)">请求标识 {{ requestId(templateError) }}</p>
+      </div>
+    </section>
+
     <section class="panel" aria-labelledby="upload-heading">
       <h2 id="upload-heading">上传招聘数据</h2>
       <form :key="scopeId" @submit.prevent="upload">
@@ -103,7 +154,7 @@ async function upload() {
           >
         </div>
         <button type="submit" class="primary" :disabled="!file || uploading">
-          {{ uploading ? '正在上传…' : '上传并预览' }}
+          {{ uploading ? '正在上传…' : '新建导入' }}
         </button>
       </form>
 
@@ -116,7 +167,7 @@ async function upload() {
     </section>
 
     <section class="panel" aria-labelledby="list-heading">
-      <h2 id="list-heading">批次列表</h2>
+      <h2 id="list-heading">最近任务</h2>
       <p v-if="imports.requests.list.status === 'loading'" role="status">正在加载批次…</p>
       <div v-else-if="imports.requests.list.status === 'failed'" class="failure">
         <div role="alert">
@@ -134,15 +185,16 @@ async function upload() {
         <div v-else class="table-scroll">
           <table aria-labelledby="list-heading">
             <thead>
-              <tr><th scope="col">批次 ID</th><th scope="col">状态</th><th scope="col">创建时间</th><th scope="col">错误行数</th></tr>
+              <tr><th scope="col">文件名</th><th scope="col">批次 ID</th><th scope="col">状态</th><th scope="col">处理时间</th><th scope="col">错误行数</th></tr>
             </thead>
             <tbody>
               <tr v-for="batch in imports.batches.items" :key="batch.id">
+                <td>{{ batch.fileName ?? '未记录' }}</td>
                 <td>
                   <RouterLink :to="{ name: 'import-batch', params: { scopeId, batchId: batch.id } }">{{ batch.id }}</RouterLink>
                 </td>
                 <td>{{ importBatchStatusLabel[batch.status] }}</td>
-                <td><time :datetime="batch.createdAt">{{ batch.createdAt }}</time></td>
+                <td><time :datetime="batch.processedAt">{{ batch.processedAt }}</time></td>
                 <td>{{ batch.counts.errorRows }}</td>
               </tr>
             </tbody>
@@ -178,7 +230,7 @@ h2 { margin-bottom: .85rem; font-size: 1.15rem; }
   background: #fff;
 }
 
-form, .pagination {
+form, .templates, .pagination {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
