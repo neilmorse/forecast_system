@@ -21,6 +21,10 @@ test('AC-34 全量招聘发布与已知需求人数按原始月份对账，分�
     const summary = await response.json()
     expect(summary).toMatchObject({ publicationCount: total, knownHeadcount: '900719925474099312345', missingHeadcountCount: missing, skills: {} })
     expect(summary.items).toHaveLength(1)
+    expect(summary.companyCount).toBeGreaterThan(0)
+    expect(Object.values(summary.familyDays).reduce<number>((sum,days) =>
+      sum + Object.values(days as Record<string, number>).reduce((a,b)=>a+b,0),0))
+      .toBe(summary.publicationCount-(summary.trend['日期未知']??0))
   }
   db.mysql('data_db', `INSERT INTO publication_classification(scope_id,publication_id,record_version,kind,label,reviewed_by,reviewed_at)
     SELECT scope_id,id,record_version,'SKILL','软件测试',10101,UTC_TIMESTAMP(6) FROM recruitment_publication WHERE job_title='测试员'`)

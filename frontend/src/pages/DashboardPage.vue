@@ -33,7 +33,7 @@ async function publications(scope: string, token: string) {
 
 <template>
   <section>
-    <h1>产业数据看板</h1>
+    <h1 v-if="!session.canAnalyze">产业数据看板</h1>
     <IndustryAnalysis v-if="session.canAnalyze" />
     <div v-if="session.canImport" class="overview">
       <DashboardSection title="导入批次" :scope-id="scopeId" :load="batches" destination="import-batches" />
@@ -45,6 +45,6 @@ async function publications(scope: string, token: string) {
 
 <style scoped>
 h1 { font-size: 26px; margin: 0 0 16px; }
-.overview { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.overview { display: grid; margin-top: 16px; grid-template-columns: minmax(0,2fr) minmax(270px,1fr); gap: 16px; }
 @media (max-width: 680px) { .overview { grid-template-columns: 1fr; } }
 </style>

@@ -40,6 +40,7 @@ public class IndustryAnalysisService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "月份须为 YYYY-MM");
         }
         Result result = new Result();
+        Set<String> companies = new HashSet<>();
         Map<Long, DisplayPolicy> policies = teaching
                 ? sourcePolicies.teachingPolicies(scope).stream().collect(Collectors.toMap(policy -> policy.sourceId, policy -> policy))
                 : projection.policies(scope);
@@ -60,15 +61,25 @@ public class IndustryAnalysisService {
                 String count = row.fields.get("headcount");
                 if (count == null) result.missingHeadcountCount++;
                 else result.sum = result.sum.add(new BigInteger(count));
+                String company = row.fields.get("companyName");
+                if (company != null && !company.trim().isEmpty()) companies.add(company.trim());
+                String area = row.fields.get("region");
+                if (area != null && !area.isEmpty()) result.regions.merge(area, 1L, Long::sum);
+                if (date != null) result.familyDays.computeIfAbsent(item.jobFamily, k -> new TreeMap<>())
+                        .merge(date.substring(0, 10), 1L, Long::sum);
                 result.trend.merge(period, 1L, Long::sum);
                 item.skills.forEach(skill -> result.skills.merge(skill, 1L, Long::sum));
             }
         }
+        result.companyCount = companies.size();
         return result;
     }
 
     public static final class Result {
         public long publicationCount;
+        public long companyCount;
+        public final Map<String, Long> regions = new TreeMap<>();
+        public final Map<String, Map<String, Long>> familyDays = new TreeMap<>();
         public long missingHeadcountCount;
         private BigInteger sum = BigInteger.ZERO;
         public String getKnownHeadcount() { return sum.toString(); }
