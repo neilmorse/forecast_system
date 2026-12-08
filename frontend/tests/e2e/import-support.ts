@@ -110,8 +110,16 @@ export async function login(page: Page, origin: string, account = analyst): Prom
   const session: LoginResponse = await response.json()
   expect(session.session.userId).toBe(String(account.id))
   expect(session.session.scopes.map(({ id }) => Number(id))).toEqual(account.scopeIds)
-  await page.getByLabel('授权范围', { exact: true }).selectOption(String(account.scopeIds[0]))
-  await page.getByRole('button', { name: '进入范围' }).click()
+  if (session.session.scopes.length > 1) {
+    await page.getByLabel('授权范围', { exact: true }).selectOption(String(account.scopeIds[0]))
+    await page.getByRole('button', { name: '进入范围' }).click()
+  }
+  await expect(page.getByRole('heading', { name: '产业数据看板' })).toBeVisible()
+  if (!session.session.roles.includes('DATA_ANALYST')) {
+    await expect(page.getByRole('link', { name: '数据导入与分析', exact: true })).toHaveCount(0)
+    return session
+  }
+  await page.getByRole('link', { name: '数据导入与分析', exact: true }).click()
   await expect(page.getByRole('heading', { name: '导入批次' })).toBeVisible()
   return session
 }

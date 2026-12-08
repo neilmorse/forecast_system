@@ -13,6 +13,7 @@ export const useSessionStore = defineStore('session', () => {
   const expiresAt = computed(() => loginResponse.value?.expiresAt)
   const session = computed(() => loginResponse.value?.session)
   const isAuthenticated = computed(() => loginResponse.value !== undefined)
+  const canImport = computed(() => session.value?.roles.includes('DATA_ANALYST') === true)
   let expiryTimer: ReturnType<typeof setTimeout> | undefined
   let loginAttempt = 0
   let sessionQuery = 0
@@ -92,7 +93,7 @@ export const useSessionStore = defineStore('session', () => {
   })
 
   return {
-    loginResponse, selectedScopeId, accessToken, tokenType, expiresAt, session, isAuthenticated,
+    canImport, loginResponse, selectedScopeId, accessToken, tokenType, expiresAt, session, isAuthenticated,
     login, refreshSession, selectScope, logout, invalidateSession,
   }
 })

@@ -7,7 +7,7 @@ import type { ImportBatchView, ImportRowView, MappingView } from '../../src/api/
 import type { Page as ApiPage } from '../../src/api/types/page'
 import type { PublicationView } from '../../src/api/types/publications'
 import { root, fixturePath, scope, batchApi, publicationApi, analyst, otherScopeAnalyst, teacher,
-  environment, loopbackOrigin, importDatabase, gatewayResponse, gatewayStatus, login, upload, batchCount, batchRow,
+  environment, loopbackOrigin, importDatabase, gatewayResponse, gatewayStatus, login, batchCount, batchRow,
   startBatch, target, saveMapping, preview } from './import-support'
 
 const { mysql, resetBaseline, formalSnapshot } = importDatabase('M1')
@@ -70,23 +70,13 @@ async function verifyAccessDenial(page: Page, origin: string, format: string, ba
     const headers = { Authorization: `Bearer ${session.accessToken}` }
     const file = `valid.${format}`
     const mimeType = format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv'
-    const deniedUpload = account === teacher ? await upload(page, origin, file)
-      : await page.request.post(`${origin}${batchApi}`, {
+    const deniedUpload = await page.request.post(`${origin}${batchApi}`, {
         headers, multipart: { file: { name: file, mimeType, buffer: readFileSync(fixturePath(file)) } },
       })
     expect(deniedUpload.status()).toBe(403)
     expect(await deniedUpload.json()).toEqual({
       code: 'FORBIDDEN', issues: [], message: expect.any(String), requestId: expect.any(String),
     })
-    if (account === teacher) {
-      await expect(page.getByText('权限不足，无法上传文件')).toBeVisible()
-      const listed = gatewayResponse(page, origin, publicationApi, 'GET')
-      await page.getByRole('link', { name: '查看招聘发布' }).click()
-      await gatewayStatus(await listed, 403)
-      const publications = page.getByRole('region', { name: '招聘发布', exact: true })
-      await expect(publications.getByRole('alert')).toContainText('权限不足')
-      await expect(publications.getByText(mappingCases.rows[0].fields.jobTitle, { exact: true })).toHaveCount(0)
-    }
     for (const path of [
       `${batchApi}?page=1&size=20`, `${batchApi}/${batchId}`, `${batchApi}/${batchId}/mapping`,
       `${publicationApi}?page=1&size=20`, `${publicationApi}/${publicationId}`,

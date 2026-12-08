@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import brand from './talent/assets/brand.webp'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { HttpError } from '../api/http'
@@ -47,6 +48,9 @@ async function login() {
     await session.login({ username: username.value, password: password.value })
     const target = returnRoute.value
     if (target !== undefined && returnScope.value !== undefined) await router.replace(target.fullPath)
+    else if (route.query.redirect === undefined && scopes.value.length === 1) {
+      await router.replace({ name: 'dashboard', params: { scopeId: scopes.value[0].id } })
+    }
   } catch (error) {
     showError(error)
   } finally {
@@ -67,7 +71,7 @@ async function enterScope() {
     const target = returnRoute.value
     await router.replace(target !== undefined && returnScope.value?.id === scope.id
       ? target.fullPath
-      : { name: 'import-batches', params: { scopeId: scope.id } })
+      : { name: 'dashboard', params: { scopeId: scope.id } })
   } catch (error) {
     showError(error)
   }
@@ -75,33 +79,44 @@ async function enterScope() {
 </script>
 
 <template>
-  <section class="session-card" aria-labelledby="session-heading">
-    <h1 id="session-heading">{{ session.isAuthenticated ? '选择授权范围' : '登录' }}</h1>
-    <p v-if="notice" class="notice" role="status">{{ notice }}</p>
-    <p v-if="errorMessage" class="error" role="alert">{{ errorMessage }}</p>
+  <div class="talent-theme">
+    <div class="login">
+      <aside class="login-art">
+        <div class="brand"><img :src="brand" alt="产业人才智库"><strong>产业人才智库</strong></div>
+        <div class="login-intro"><p>南京工业职业技术大学 · 计算机与软件学院</p><h1>产业数据库与<br>人才需求预测系统</h1></div>
+      </aside>
+      <div class="login-right">
+        <section class="session-card" aria-labelledby="session-heading">
+          <h1 id="session-heading">{{ session.isAuthenticated ? '选择授权范围' : '登录' }}</h1>
+          <p v-if="notice" class="notice" role="status">{{ notice }}</p>
+          <p v-if="errorMessage" class="error" role="alert">{{ errorMessage }}</p>
 
-    <form v-if="!session.isAuthenticated" @submit.prevent="login">
-      <label for="username">用户名</label>
-      <input id="username" v-model="username" name="username" autocomplete="username" required :disabled="pending">
-      <label for="password">密码</label>
-      <input
-        id="password" v-model="password" name="password" type="password"
-        autocomplete="current-password" required :disabled="pending"
-      >
-      <button type="submit" :disabled="pending">{{ pending ? '正在登录…' : '登录' }}</button>
-    </form>
+          <form v-if="!session.isAuthenticated" @submit.prevent="login">
+            <label for="username">用户名</label>
+            <input id="username" v-model="username" name="username" autocomplete="username" required :disabled="pending">
+            <label for="password">密码</label>
+            <input
+              id="password" v-model="password" name="password" type="password"
+              autocomplete="current-password" required :disabled="pending"
+            >
+            <button type="submit" :disabled="pending">{{ pending ? '正在登录…' : '登录' }}</button>
+          </form>
 
-    <form v-else-if="scopes.length" @submit.prevent="enterScope">
-      <label for="scope">授权范围</label>
-      <select id="scope" v-model="selection" name="scopeId" required>
-        <option value="" disabled>请选择</option>
-        <option v-for="scope in scopes" :key="scope.id" :value="scope.id">{{ scope.label }}</option>
-      </select>
-      <button type="submit">进入范围</button>
-    </form>
-  </section>
+          <form v-else-if="scopes.length" @submit.prevent="enterScope">
+            <label for="scope">授权范围</label>
+            <select id="scope" v-model="selection" name="scopeId" required>
+              <option value="" disabled>请选择</option>
+              <option v-for="scope in scopes" :key="scope.id" :value="scope.id">{{ scope.label }}</option>
+            </select>
+            <button type="submit">进入范围</button>
+          </form>
+        </section>
+      </div>
+    </div>
+  </div>
 </template>
 
+<style scoped src="./talent/talent.css"></style>
 <style scoped>
 .session-card {
   width: min(100%, 26rem);
@@ -112,7 +127,7 @@ async function enterScope() {
   background: #fff;
 }
 
-h1 {
+.session-card h1 {
   margin: 0 0 1.25rem;
   font-size: 1.5rem;
 }

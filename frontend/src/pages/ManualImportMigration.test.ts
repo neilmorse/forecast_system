@@ -133,7 +133,7 @@ describe('人工导入隔离入口', () => {
       throw new Error(`Unexpected request: ${url}`)
     })
     const page = await open(`${prefix}/recruitment-publications`)
-    const trigger = page.get('button[aria-expanded="false"]')
+    const trigger = page.get('main button[aria-expanded="false"]')
     await trigger.trigger('click')
     await settle()
 

@@ -56,7 +56,7 @@ describe('登录页与会话导航', () => {
 
   async function chooseScope(page: VueWrapper, scopeId: string) {
     expect(page.find('select[name="scopeId"]').exists()).toBe(true)
-    fetchMock.mockResolvedValueOnce(Response.json({ items: [], page: 1, size: 20, total: 0 }))
+    fetchMock.mockImplementation(async () => Response.json({ items: [], page: 1, size: 5, total: 0 }))
     await page.get('select[name="scopeId"]').setValue(scopeId)
     await page.get('form').trigger('submit')
     await vi.dynamicImportSettled()
@@ -74,7 +74,30 @@ describe('登录页与会话导航', () => {
     fetchMock.mockResolvedValueOnce(Response.json({ items: [], page: 2, size: 20, total: 0 }))
   }
 
-  it('[AC-25] 从入口登录后可进入选定的授权范围', async () => {
+  it('[AC-33] 正式登录展示产业人才智库品牌并由用户输入凭据', async () => {
+    const page = await open('/login')
+    expect(page.find('img[alt="产业人才智库"]').exists()).toBe(true)
+    expect(page.get<HTMLInputElement>('#username').element.value).toBe('')
+    expect(page.get<HTMLInputElement>('#password').element.value).toBe('')
+  })
+
+  it('[AC-33] 无数据分析员角色的会话不请求导入概况', async () => {
+    const page = await open('/login')
+    fetchMock.mockResolvedValueOnce(Response.json({
+      ...loginResponse, session: { ...loginResponse.session, roles: ['TEACHER'], scopes: [scopeA] },
+    }))
+    await submitCredentials(page)
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('dashboard')
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/session'])
+    expect(page.find('a[href$="/imports"]').exists()).toBe(false)
+    await router.push(originalBatch)
+    expect(router.currentRoute.value.name).toBe('dashboard')
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/session'])
+  })
+
+  it('[AC-25] [AC-32] 多范围选定后进入产业数据看板', async () => {
     const page = await open('/')
     expect(router.currentRoute.value.path).toBe('/login')
     respondToLogin()
@@ -87,8 +110,22 @@ describe('登录页与会话导航', () => {
 
     await chooseScope(page, scopeB.id)
     expect(session.selectedScopeId).toBe(scopeB.id)
-    expect(router.currentRoute.value.path).toBe(`/scopes/${scopeB.id}/imports`)
+    expect(router.currentRoute.value.path).toBe(`/scopes/${scopeB.id}/dashboard`)
     expect(page.text()).toContain(scopeB.label)
+  })
+
+  it('[AC-32] 单范围直接进入产业数据看板，展示授权业务总数与暂未开放的模块', async () => {
+    const page = await open('/login')
+    respondToLogin([scopeA])
+    fetchMock.mockResolvedValueOnce(Response.json({ items: [], page: 1, size: 5, total: 14 }))
+    fetchMock.mockResolvedValueOnce(Response.json({ items: [], page: 1, size: 5, total: 37 }))
+    await submitCredentials(page)
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe(`/scopes/${scopeA.id}/dashboard`)
+    expect(page.get('main').text()).toContain('14')
+    expect(page.get('main').text()).toContain('37')
+    expect(page.get('nav').text()).toContain('暂未开放')
   })
 
   it.each([
@@ -174,7 +211,7 @@ describe('登录页与会话导航', () => {
     expect(page.findAll('select option').map((option) => option.attributes('value'))).toEqual(['', scopeB.id])
 
     await chooseScope(page, scopeB.id)
-    expect(router.currentRoute.value.path).toBe(`/scopes/${scopeB.id}/imports`)
+    expect(router.currentRoute.value.path).toBe(`/scopes/${scopeB.id}/dashboard`)
     expect(session.selectedScopeId).toBe(scopeB.id)
   })
 
@@ -217,7 +254,7 @@ describe('登录页与会话导航', () => {
     expect(page.get('[role="status"]').text()).toContain('返回地址无效')
 
     await chooseScope(page, scopeA.id)
-    expect(router.currentRoute.value.path).toBe(`/scopes/${scopeA.id}/imports`)
+    expect(router.currentRoute.value.path).toBe(`/scopes/${scopeA.id}/dashboard`)
     expect(session.selectedScopeId).toBe(scopeA.id)
   })
 })

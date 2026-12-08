@@ -1,4 +1,5 @@
-:host {
+:host,
+.talent-theme {
   display: block;
   min-height: 100vh;
   color-scheme: light;

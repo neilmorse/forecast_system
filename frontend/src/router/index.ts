@@ -34,20 +34,24 @@ export function createAppRouter(pinia: Pinia, history: RouterHistory = createWeb
         component: () => import('../pages/talent/TalentWorkspace.vue'),
       },
       {
+        path: `${scopePath}/dashboard`, name: 'dashboard',
+        component: () => import('../pages/DashboardPage.vue'), meta: { requiresSession: true },
+      },
+      {
         path: `${scopePath}/imports`, name: 'import-batches',
-        component: () => import('../pages/ImportListPage.vue'), meta: { requiresSession: true },
+        component: () => import('../pages/ImportListPage.vue'), meta: { requiresSession: true, requiresAnalyst: true },
       },
       {
         path: `${scopePath}/imports/:batchId(\\d+)`, name: 'import-batch',
-        component: () => import('../pages/ImportBatchPage.vue'), meta: { requiresSession: true },
+        component: () => import('../pages/ImportBatchPage.vue'), meta: { requiresSession: true, requiresAnalyst: true },
       },
       {
         path: `${scopePath}/recruitment-publications`, name: 'recruitment-publications',
-        component: () => import('../pages/PublicationsPage.vue'), meta: { requiresSession: true },
+        component: () => import('../pages/PublicationsPage.vue'), meta: { requiresSession: true, requiresAnalyst: true },
       },
       {
         path: `/prototype/manual-import${scopePath}`,
-        component: () => import('../pages/manual-import/ManualImportLayout.vue'), meta: { requiresSession: true },
+        component: () => import('../pages/manual-import/ManualImportLayout.vue'), meta: { requiresSession: true, requiresAnalyst: true },
         children: [
           { path: 'imports', name: 'manual-import-batches', component: () => import('../pages/manual-import/BatchesPage.vue') },
           { path: 'imports/:batchId(\\d+)', name: 'manual-import-batch', component: () => import('../pages/manual-import/BatchPage.vue') },
@@ -70,6 +74,9 @@ export function createAppRouter(pinia: Pinia, history: RouterHistory = createWeb
 
     const scope = authorizedScope(session.session, to.params.scopeId)
     if (scope === undefined) return loginLocation(to.fullPath, 'scope-denied')
+    if (to.meta.requiresAnalyst && !session.canImport) {
+      return { name: 'dashboard', params: { scopeId: scope.id } }
+    }
     session.selectScope(scope.id)
   })
 

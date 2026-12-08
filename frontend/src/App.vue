@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import OfficialWorkspace from './pages/OfficialWorkspace.vue'
 import { computed, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { authorizedScope, loginLocation } from './router'
@@ -19,17 +20,16 @@ watch([() => session.isAuthenticated, currentScope], async ([authenticated, scop
 
 <template>
   <RouterView v-if="route.name === 'talent-workspace'" />
-  <div v-else>
+  <OfficialWorkspace v-else-if="route.meta.requiresSession && currentScope" :scope="currentScope">
+    <RouterView />
+  </OfficialWorkspace>
+  <div v-else-if="!route.meta.requiresSession">
     <header class="site-header">
       <RouterLink :to="{ name: 'login' }" class="brand">人才智库系统</RouterLink>
       <RouterLink v-if="route.name === 'login'" :to="{ name: 'talent-workspace' }">产业人才智库演示</RouterLink>
-      <div v-if="currentScope" class="scope">
-        <span>{{ currentScope.label }}</span>
-        <RouterLink :to="{ name: 'login' }">切换授权范围</RouterLink>
-      </div>
     </header>
     <main>
-      <RouterView v-if="!route.meta.requiresSession || currentScope" />
+      <RouterView />
     </main>
   </div>
 </template>
@@ -56,6 +56,5 @@ body {
 
 .site-header a { color: #155562; }
 .brand { font-weight: 700; text-decoration: none; }
-.scope { display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
 main { padding: 0 clamp(1rem, 5vw, 3rem); }
 </style>
