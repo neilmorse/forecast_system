@@ -5,6 +5,9 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatus;
@@ -100,6 +103,43 @@ class ConfirmationControllerTest extends ReviewImportApiTestSupport {
         JsonNode visible = rows(review).get(0).required("changes");
         assertThat(visible).hasSize(1);
         assertThat(visible.get(0).required("field").textValue()).isEqualTo("education");
+    }
+
+    @Test
+    @DisplayName("AC-24 核验依据含超出留存范围的联系行时整组退回，可更正后重提")
+    @ExtendWith(OutputCaptureExtension.class)
+    void rejectsContactInformationBeforeSavingAnyConfirmation(CapturedOutput logs) throws Exception {
+        ObjectNode request = examples.required("completeRequest").deepCopy();
+        request.put("revision", "1");
+        ObjectNode item = (ObjectNode) request.required("confirmations").get(1);
+        item.put("basis", "已核对学历\r\n联系：private@example.test");
+        JsonNode error = replace(review, request.toString(), status().isUnprocessableEntity());
+        assertThat(error.at("/issues/0/rowNumber").intValue()).isEqualTo(2);
+        assertThat(error.at("/issues/0/field").textValue()).isEqualTo("education");
+        assertThat(error.toString()).doesNotContain("private@example.test");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM import_field_change WHERE scope_id=? AND batch_id=? "
+                + "AND basis IS NOT NULL", Integer.class, scopeId, review)).isZero();
+        assertThat(batch(review).required("revision").textValue()).isEqualTo("1");
+        assertThat(logs.getAll()).doesNotContain("private@example.test");
+        item.put("basis", "已核对学历");
+        assertThat(replace(review, request.toString(), status().isOk()).required("status").textValue()).isEqualTo("READY");
+    }
+
+    @Test
+    @DisplayName("AC-24 历史受限核验依据在结果中隐藏，当前批次更正依据后可提交")
+    void requiresCorrectionOfPreviouslyStoredContactInformation() throws Exception {
+        ObjectNode complete = examples.required("completeRequest").deepCopy();
+        complete.put("revision", "1");
+        replace(review, complete.toString(), status().isOk());
+        jdbc.update("UPDATE import_field_change SET basis=? WHERE scope_id=? AND batch_id=? AND field_code='education'",
+                "已核对\n联系：legacy@example.test", scopeId, review);
+        assertThat(rows(review).toString()).doesNotContain("legacy@example.test");
+        JsonNode error = submit(review, "2", status().isUnprocessableEntity());
+        assertThat(error.at("/issues/0/field").textValue()).isEqualTo("education");
+        assertThat(batch(review).required("revision").textValue()).isEqualTo("2");
+        complete.put("revision", "2");
+        replace(review, complete.toString(), status().isOk());
+        submit(review, "3", status().isOk());
     }
 
     private void hideField(String field) {

@@ -61,6 +61,32 @@ class MappedPreviewTest extends ImportApiTestSupport {
     }
 
     @Test
+    void ac24CannotCopyOldSalaryAfterItsSourceLosesRetention() throws Exception {
+        String baseline = new String(fixture("valid.csv").getBytes(), StandardCharsets.UTF_8);
+        long original = historicalPreview(csv(baseline.replace("本科,,,", "本科,,原薪资,")));
+        submit(Long.toString(original), "1").andExpect(status().isOk());
+        jdbc.update("INSERT INTO scope_source_policy SELECT ?,source_id,can_acquire,retain_fields,display_fields "
+                + "FROM scope_source_policy WHERE scope_id=102 AND source_id=202", scopeId);
+        String previousUrl = jdbc.queryForObject("SELECT original_url FROM publication_source WHERE scope_id=? "
+                + "AND source_publication_number='VALID-001'", String.class, scopeId);
+        MockMultipartFile file = csv("公司名称,招聘职位,授权来源,实际取得时间,原始链接,月薪范围\n"
+                + "合成企业甲,数据分析助理,合成招聘公告乙,2026-11-26T09:02:00+08:00," + previousUrl + ",新薪资\n");
+        String id = upload(file);
+        saveTargets(id, "1", new String[]{"companyName", "jobTitle", "sourceChannel", "obtainedAt", "originalUrl", "salary"});
+        jdbc.update("UPDATE scope_source_policy SET retain_fields=JSON_REMOVE(retain_fields,"
+                + "JSON_UNQUOTE(JSON_SEARCH(retain_fields,'one','salary'))) WHERE scope_id=? AND source_id=201", scopeId);
+        error(preview(id, "2", file), 403, "FORBIDDEN");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM import_field_change WHERE scope_id=? AND batch_id=?",
+                Integer.class, scopeId, id)).isZero();
+        assertThat(jdbc.queryForObject("SELECT revision FROM import_batch WHERE scope_id=? AND id=?",
+                Long.class, scopeId, id)).isEqualTo(2L);
+        jdbc.update("UPDATE scope_source_policy SET retain_fields=JSON_ARRAY_APPEND(retain_fields,'$','salary') "
+                + "WHERE scope_id=? AND source_id=201", scopeId);
+        assertThat(body(preview(id, "2", file).andExpect(status().isOk()).andReturn()).required("status").textValue())
+                .isEqualTo("REVIEW_REQUIRED");
+    }
+
+    @Test
     void ac28MissingMappingKeepsPendingBatchWithNoRowNumber() throws Exception {
         String id = upload(csv(CSV));
         saveAliases(id, false);

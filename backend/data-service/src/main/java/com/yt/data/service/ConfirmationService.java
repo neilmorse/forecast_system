@@ -80,6 +80,9 @@ public class ConfirmationService {
                 FieldChange change = changes.stream().filter(value -> value.rowNumber == request.rowNumber
                         && value.field.equals(request.field)).findFirst()
                         .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "核验字段不属于当前预览"));
+                if (SourcePolicy.containsContactLine(request.basis)) {
+                    throw new RestrictedBasis(request.rowNumber, request.field);
+                }
                 if (request.basis == null || request.basis.codePoints()
                         .allMatch(point -> Character.isWhitespace(point) || Character.isSpaceChar(point))
                         || accepted.putIfAbsent(change, request.basis.trim()) != null) {
@@ -102,6 +105,17 @@ public class ConfirmationService {
             batch.processedAt = confirmedAt;
             return batch;
         });
+    }
+
+    public static final class RestrictedBasis extends RuntimeException {
+        public final int rowNumber;
+        public final String field;
+
+        RestrictedBasis(int rowNumber, String field) {
+            super("核验依据含受限联系信息，请更正后重提");
+            this.rowNumber = rowNumber;
+            this.field = field;
+        }
     }
 
     public static final class Confirmation {

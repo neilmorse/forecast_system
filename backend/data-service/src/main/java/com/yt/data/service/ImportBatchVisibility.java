@@ -261,7 +261,8 @@ public class ImportBatchVisibility {
             this.field = change.field;
             this.previousValue = change.previousValue;
             this.proposedValue = change.proposedValue;
-            this.confirmation = displayBasis && change.confirmedBy != null ? new ConfirmationProjection(change) : null;
+            this.confirmation = displayBasis && change.confirmedBy != null && !SourcePolicy.containsContactLine(change.basis)
+                    ? new ConfirmationProjection(change) : null;
         }
     }
 

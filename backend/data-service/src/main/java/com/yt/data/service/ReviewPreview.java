@@ -101,7 +101,7 @@ final class ReviewPreview {
                 byNumber.get(problem.rowNumber).issues.add(issue(problem.code, problem.field, problem.message, null));
             }
             if (group.issues.isEmpty()) {
-                decideGroup(group, byNumber, existing, earlierNames);
+                decideGroup(group, byNumber, existing, earlierNames, policies);
             }
         }
     }
@@ -169,7 +169,7 @@ final class ReviewPreview {
     }
 
     private void decideGroup(Group group, Map<Integer, PreparedRow> byNumber, Map<Long, Publication> existing,
-                             Set<List<String>> earlierNames) {
+                             Set<List<String>> earlierNames, Map<Long, DisplayPolicy> policies) {
         Publication publication = group.publicationId.map(id -> Objects.requireNonNull(existing.get(id),
                 "缺少可靠标识命中的招聘发布")).orElse(null);
         PreparedRow first = byNumber.get(group.entries.get(0).rowNumber);
@@ -178,7 +178,7 @@ final class ReviewPreview {
         } else {
             PublicationChanges changes = PublicationChanges.compare(PublicationQueryService.publicationFields(publication), first.fields);
             first.row.action = changes.action();
-            saveDifferences(first, publication, changes);
+            saveDifferences(first, publication, changes, policies);
         }
         boolean sameName = first.visibleName && !earlierNames.add(first.name());
         for (Entry entry : group.entries) {
@@ -196,24 +196,31 @@ final class ReviewPreview {
         }
     }
 
-    private void saveDifferences(PreparedRow first, Publication publication, PublicationChanges changes) {
+    private void saveDifferences(PreparedRow first, Publication publication, PublicationChanges changes,
+                                 Map<Long, DisplayPolicy> policies) {
         if (changes.changes.isEmpty()) {
             return;
         }
         Map<String, Long> fieldSources = publications.findFieldSources(publication.scopeId, publication.id).stream()
                 .collect(Collectors.toMap(source -> source.field, source -> source.evidenceId));
+        List<Evidence> evidence = publications.findEffectiveEvidence(publication.scopeId, publication.id);
+        Map<Long, Evidence> byId = evidence.stream().collect(Collectors.toMap(item -> item.id, item -> item));
         for (PublicationChanges.Change value : changes.changes) {
             FieldChange change = new FieldChange();
             change.scopeId = publication.scopeId;
             change.rowNumber = first.row.rowNumber;
             change.field = value.field;
-            change.previousValue = value.previousValue;
             change.proposedValue = value.proposedValue;
             if (value.previousValue != null) {
                 // M1 populated business fields from the first committed source evidence.
-                change.previousEvidenceId = fieldSources.computeIfAbsent(value.field, field -> publications
-                        .findEffectiveEvidence(publication.scopeId, publication.id).stream().findFirst()
-                        .orElseThrow(() -> new IllegalStateException("招聘发布缺少旧值的来源证据")).id);
+                Long evidenceId = fieldSources.get(value.field);
+                Evidence previous = evidenceId == null ? evidence.stream().findFirst().orElse(null) : byId.get(evidenceId);
+                if (previous == null) {
+                    throw new IllegalStateException("招聘发布缺少旧值的来源证据");
+                }
+                sourcePolicy.requireRetainField(policies.get(previous.sourceId), value.field);
+                change.previousEvidenceId = previous.id;
+                change.previousValue = value.previousValue;
             }
             first.changes.add(change);
         }

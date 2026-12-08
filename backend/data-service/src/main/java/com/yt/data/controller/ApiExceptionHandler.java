@@ -3,6 +3,7 @@ package com.yt.data.controller;
 import com.yt.data.controller.ImportDtoMapper.ErrorResponse;
 import com.yt.data.controller.ImportDtoMapper.IssueView;
 import com.yt.data.service.ColumnSelection.DuplicateTargetMapping;
+import com.yt.data.service.ConfirmationService.RestrictedBasis;
 import com.yt.data.service.ImportRowValidator.MissingRequiredMapping;
 import com.yt.data.service.ImportBatchVisibility.BatchProjection;
 import com.yt.data.service.ImportBatchVisibility.Issue;
@@ -84,6 +85,14 @@ public class ApiExceptionHandler {
                 .collect(Collectors.toList());
         return ResponseEntity.unprocessableEntity().body(new ErrorResponse("MISSING_REQUIRED_MAPPING",
                 error.missing.getMessage(), requestId(), Long.toString(error.batchId), issues));
+    }
+
+    @ExceptionHandler(RestrictedBasis.class)
+    ResponseEntity<ErrorResponse> restrictedBasis(RestrictedBasis failure) {
+        String code = HttpStatus.UNPROCESSABLE_ENTITY.name();
+        IssueView issue = new IssueView(code, failure.rowNumber, null, failure.field, failure.getMessage());
+        return ResponseEntity.unprocessableEntity().body(new ErrorResponse(code, failure.getMessage(),
+                requestId(), null, Collections.singletonList(issue)));
     }
 
     @ExceptionHandler(ResponseStatusException.class)

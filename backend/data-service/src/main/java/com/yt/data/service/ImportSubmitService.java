@@ -133,6 +133,11 @@ public class ImportSubmitService {
                     return Optional.empty();
                 }
             }
+            for (FieldChange change : changes) {
+                if (SourcePolicy.containsContactLine(change.basis)) {
+                    throw new ConfirmationService.RestrictedBasis(change.rowNumber, change.field);
+                }
+            }
             List<FieldChange> unconfirmed = changes.stream().filter(change -> change.confirmedBy == null).collect(Collectors.toList());
             if (!unconfirmed.isEmpty()) {
                 return Optional.of(rejectUnconfirmed(batch, rows, unconfirmed));

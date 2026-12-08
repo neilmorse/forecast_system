@@ -21,6 +21,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Service
@@ -28,6 +29,7 @@ public class SourcePolicy {
     private static final TypeReference<Map<String, String>> ROW_FIELDS = new TypeReference<Map<String, String>>() { };
     private static final String DESCRIPTION_EXCERPT = "descriptionExcerpt";
     private static final String SOURCE_CHANNEL = "sourceChannel";
+    private static final Pattern CONTACT_LINE = Pattern.compile("(?:^|\\R)\\h*联系：");
     private static final String SKILL_LINE_PREFIX = "技能：";
     private static final Set<String> FIELD_CODES = new HashSet<>(Arrays.asList(
             "companyName", "jobTitle", "publishedOn", "headcount", "region", "workCity", "industryCategory", "education", "experience",
@@ -141,6 +143,12 @@ public class SourcePolicy {
         return allowedFields(sourceId, configured, "display_fields");
     }
 
+    void requireRetainField(DisplayPolicy policy, String field) {
+        if (!allowsField(policy, field, true)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "来源用途不允许留存字段");
+        }
+    }
+
     // Implements: [AC-21] [AC-25] [INV-01]. The old and proposed value have independent evidence.
     boolean canDisplayChange(FieldChange change, Map<Long, DisplayPolicy> policies) {
         return allowsField(policies.get(change.sourceId), change.field, false)
@@ -150,6 +158,10 @@ public class SourcePolicy {
     // Implements: [INV-01] [AC-24] [AC-27]. Read existing samples using their own source and target field.
     boolean canDisplaySample(DisplayPolicy policy, String field) {
         return allowsField(policy, field, false) && allowsField(policy, field, true);
+    }
+
+    static boolean containsContactLine(String basis) {
+        return basis != null && CONTACT_LINE.matcher(basis).find();
     }
 
     boolean canDisplayBasis(FieldChange change, Map<Long, DisplayPolicy> policies) {

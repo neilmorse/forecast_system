@@ -366,7 +366,7 @@ public class ImportPreviewService {
     // Implements: [AC-30]. Carry forward only the same confirmed difference and source evidence.
     private void restoreConfirmations(Batch batch, List<PreparedRow> rows) {
         Map<Integer, Map<String, FieldChange>> confirmed = batches.findChanges(batch.scopeId, batch.id).stream()
-                .filter(change -> change.confirmedBy != null)
+                .filter(change -> change.confirmedBy != null && !SourcePolicy.containsContactLine(change.basis))
                 .collect(Collectors.groupingBy(change -> change.rowNumber, Collectors.toMap(change -> change.field, change -> change)));
         if (confirmed.isEmpty()) {
             return;
