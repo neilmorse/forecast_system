@@ -59,7 +59,8 @@ public class AuthorizationController {
         return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
     }
 
+    // Implements: [REQ-01] [REQ-02] [AC-25] [AC-27]
     private enum Action {
-        UPLOAD, PREVIEW, CONFIRM, SUBMIT, QUERY_RESULT
+        UPLOAD, PREVIEW, CONFIRM, SUBMIT, QUERY_RESULT, DOWNLOAD_TEMPLATE, READ_MAPPING, SAVE_MAPPING
     }
 }

@@ -66,6 +66,10 @@ class GatewayErrorTest {
             + "\"requestId\":\"old\",\"batchId\":\"42\",\"internal\":\"" + SECRET + "\","
             + "\"issues\":[{\"code\":\"INVALID_FIELD\",\"rowNumber\":8,\"field\":\"companyName\","
             + "\"message\":\"企业名称必填\",\"rawValue\":\"" + SECRET + "\"}]}";
+    private static final String MAPPING_CONFLICT = "{\"code\":\"DUPLICATE_TARGET_MAPPING\",\"message\":\"目标字段重复\","
+            + "\"batchId\":\"42\",\"issues\":["
+            + "{\"code\":\"DUPLICATE_TARGET_MAPPING\",\"sourceIndex\":1,\"field\":\"region\",\"message\":\"第 1 列冲突\"},"
+            + "{\"code\":\"DUPLICATE_TARGET_MAPPING\",\"sourceIndex\":3,\"field\":\"region\",\"message\":\"第 3 列冲突\"}]}";
     private static final Queue<String> FORWARDED_IDS = new ConcurrentLinkedQueue<>();
     private static DisposableServer downstream;
 
@@ -82,6 +86,10 @@ class GatewayErrorTest {
                     FORWARDED_IDS.add(trace == null ? "" : trace);
                     String uri = request.uri();
                     response.header(ID, "untrusted-downstream-id");
+                    if (uri.equals(BATCHES + "/42/mapping")) {
+                        return response.status(422).header(HttpHeaders.CONTENT_TYPE, "application/json")
+                                .sendString(Mono.just(MAPPING_CONFLICT)).then();
+                    }
                     if (uri.endsWith("=invalid")) {
                         return response.status(422).header(HttpHeaders.CONTENT_TYPE, "application/json")
                                 .sendString(Mono.just(ERROR_JSON)).then();
@@ -135,6 +143,22 @@ class GatewayErrorTest {
         assertThat(value.path("issues")).isEqualTo(json.readTree("[{\"code\":\"INVALID_FIELD\","
                 + "\"rowNumber\":8,\"field\":\"companyName\",\"message\":\"企业名称必填\"}]"));
         assertThat(value.toString()).doesNotContain(SECRET, "old");
+        assertForwarded(result);
+    }
+
+    // Implements: [REQ-02] [AC-27]
+    @Test
+    @DisplayName("AC-27 保存映射的 422 回执保留每个冲突源列的位置、目标字段和本次请求标识")
+    void preservesConflictingSourcePositionsWhenSavingMapping() throws Exception {
+        EntityExchangeResult<byte[]> result = gateway.put().uri(BATCHES + "/42/mapping")
+                .headers(headers -> headers.setBearerAuth(TOKEN)).contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"revision\":\"1\",\"columns\":[{\"sourceIndex\":1,\"targetField\":\"region\"},"
+                        + "{\"sourceIndex\":3,\"targetField\":\"region\"}]}").exchange()
+                .expectStatus().isEqualTo(422).expectBody().returnResult();
+        JsonNode value = error(result, "DUPLICATE_TARGET_MAPPING");
+        assertThat(value.path("batchId").asText()).isEqualTo("42");
+        assertThat(value.path("message").asText()).isEqualTo("目标字段重复");
+        assertThat(value.path("issues")).isEqualTo(json.readTree(MAPPING_CONFLICT).get("issues"));
         assertForwarded(result);
     }
 

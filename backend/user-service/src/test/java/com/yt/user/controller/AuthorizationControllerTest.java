@@ -11,7 +11,9 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -40,6 +42,7 @@ import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import static org.mockito.AdditionalMatchers.aryEq;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -101,9 +104,14 @@ class AuthorizationControllerTest {
                 .thenReturn(Optional.of(access("ACTIVE", "DATA_ANALYST", SCOPE_ID, false)));
     }
 
-    // Implements: [REQ-01] [AC-25] allow the five operations within the current role and data scope.
+    static Stream<String> importActions() {
+        return Stream.of("DOWNLOAD_TEMPLATE", "UPLOAD", "READ_MAPPING", "SAVE_MAPPING",
+                "PREVIEW", "CONFIRM", "SUBMIT", "QUERY_RESULT");
+    }
+
+    // Implements: [REQ-01] [REQ-02] [AC-25] [AC-27] authorize each import step for the current analyst and scope.
     @ParameterizedTest(name = "AC-25 授权范围内的数据分析员可执行 {0}")
-    @ValueSource(strings = {"UPLOAD", "PREVIEW", "CONFIRM", "SUBMIT", "QUERY_RESULT"})
+    @MethodSource("importActions")
     void allowsEachOperationUsingTheOriginalBearer(String action) throws Exception {
         check("101", action, accessToken).andExpect(status().isNoContent()).andExpect(content().string(""));
         verify(tokens).verify(accessToken);
@@ -151,14 +159,22 @@ class AuthorizationControllerTest {
         verify(mapper, times(2)).findUserAccessByToken(eq(USER_ID), aryEq(tokenId));
     }
 
-    // Implements: [REQ-01] [AC-25] deny a wrong or withdrawn role or scope without disclosing data.
-    @ParameterizedTest(name = "AC-25 当前角色为 {0}、授权范围为 {1} 时拒绝对范围 101 的操作")
-    @CsvSource({"TEACHER,101", "DATA_ANALYST,102", "none,101", "DATA_ANALYST,0"})
-    void rejectsChangedRoleOrScopeOnTheNextCheck(String role, long scope) throws Exception {
+    static Stream<Arguments> actionsAfterGrantChange() {
+        return importActions().flatMap(action -> Stream.of(
+                Arguments.of(action, "TEACHER", SCOPE_ID),
+                Arguments.of(action, "DATA_ANALYST", 102L),
+                Arguments.of(action, "none", SCOPE_ID),
+                Arguments.of(action, "DATA_ANALYST", 0L)));
+    }
+
+    // Implements: [REQ-01] [REQ-02] [AC-25] [AC-27] recheck the same bearer after a role or scope change.
+    @ParameterizedTest(name = "AC-25 {0} 当前角色为 {1}、授权范围为 {2} 时拒绝范围 101 的操作")
+    @MethodSource("actionsAfterGrantChange")
+    void rejectsChangedRoleOrScopeOnTheNextCheck(String action, String role, long scope) throws Exception {
         check("101", "SUBMIT", accessToken).andExpect(status().isNoContent());
         when(mapper.findUserAccessByToken(eq(USER_ID), aryEq(tokenId)))
                 .thenReturn(Optional.of(access("ACTIVE", role, scope, false)));
-        check("101", "SUBMIT", accessToken).andExpect(status().isForbidden()).andExpect(content().string(""));
+        check("101", action, accessToken).andExpect(status().isForbidden()).andExpect(content().string(""));
         verify(mapper, times(2)).findUserAccessByToken(eq(USER_ID), aryEq(tokenId));
     }
 

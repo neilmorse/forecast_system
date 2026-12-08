@@ -41,7 +41,7 @@ public class PublicRoutes {
     private static final Pattern IDENTITY_HEADER = Pattern.compile(
             "x-(?:forwarded-)?(?:user|roles?|scopes?)(?:-.*)?", Pattern.CASE_INSENSITIVE);
 
-    // Implements: [REQ-01] [AC-25], plan §3 forward only listed method/path pairs to discovered services.
+    // Implements: [REQ-01] [REQ-02] [AC-25] [AC-27], plan §3 forward only listed method/path pairs to discovered services.
     @Bean
     RouteLocator publicRouteLocator(RouteLocatorBuilder routes,
                                     RequestRateLimiterGatewayFilterFactory limits, GatewayRateLimiter rateLimiter,
@@ -57,10 +57,14 @@ public class PublicRoutes {
                         .filters(filters -> filters.filter(login)).uri("lb://user-service"))
                 .route("session", r -> r.method(GET, DELETE).and().path(false, SESSION)
                         .filters(filters -> filters.filter(authenticated)).uri("lb://user-service"))
+                .route("import-template", r -> r.method(GET).and().path(false, SCOPE + "/import-template")
+                        .filters(filters -> filters.filter(authenticated)).uri(DATA_SERVICE))
                 .route("import-batches", r -> r.method(GET).and().path(false, IMPORT_BATCHES)
                         .filters(filters -> filters.filter(authenticated)).uri(DATA_SERVICE))
-                .route("import-upload", r -> r.method(POST).and().path(false, IMPORT_BATCHES)
+                .route("import-upload", r -> r.method(POST).and().path(false, IMPORT_BATCHES, IMPORT_BATCH + "/preview")
                         .filters(filters -> filters.filter(authenticated).filter(limitUpload(maxUploadBytes))).uri(DATA_SERVICE))
+                .route("import-mapping", r -> r.method(GET, PUT).and().path(false, IMPORT_BATCH + "/mapping")
+                        .filters(filters -> filters.filter(authenticated)).uri(DATA_SERVICE))
                 .route("import-batch-results", r -> r.method(GET).and().path(false,
                         IMPORT_BATCH, IMPORT_BATCH + "/rows").filters(filters -> filters.filter(authenticated)).uri(DATA_SERVICE))
                 .route("confirmations", r -> r.method(PUT).and().path(false,

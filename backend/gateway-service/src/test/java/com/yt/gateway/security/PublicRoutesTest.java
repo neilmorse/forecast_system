@@ -12,7 +12,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
@@ -33,6 +36,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.reactive.server.EntityExchangeResult;
 import org.springframework.test.web.reactive.server.WebTestClient;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -53,6 +57,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -71,6 +76,33 @@ class PublicRoutesTest {
     private static final String DATA = "data-service";
     private static final String AUDIENCE = "forcast-system";
     private static final Queue<Forwarded> FORWARDED = new ConcurrentLinkedQueue<>();
+
+    private static final String TEMPLATE = "/api/scopes/101/import-template";
+    private static final String MAPPING = BATCHES + "/42/mapping";
+    private static final String PREVIEW = BATCHES + "/42/preview";
+
+    // Implements: [REQ-02] [AC-25] [AC-27], plan §3 method, path and body of each import step.
+    private enum ImportRoute {
+        DOWNLOAD_TEMPLATE(HttpMethod.GET, TEMPLATE + "?format=csv", null, ""),
+        READ_MAPPING(HttpMethod.GET, MAPPING, null, ""),
+        SAVE_MAPPING(HttpMethod.PUT, MAPPING, MediaType.APPLICATION_JSON,
+                "{\"revision\":\"1\",\"columns\":[{\"sourceIndex\":1,\"targetField\":\"region\"}]}"),
+        GENERATE_PREVIEW(HttpMethod.POST, PREVIEW, MediaType.parseMediaType("multipart/form-data;boundary=b"),
+                "--b\r\nContent-Disposition:form-data;name=file;filename=a.csv\r\n\r\na\r\n"
+                        + "--b\r\nContent-Disposition:form-data;name=revision\r\n\r\n1\r\n--b--\r\n");
+
+        final HttpMethod method;
+        final String uri;
+        final MediaType contentType;
+        final String body;
+
+        ImportRoute(HttpMethod method, String uri, MediaType contentType, String body) {
+            this.method = method;
+            this.uri = uri;
+            this.contentType = contentType;
+            this.body = body;
+        }
+    }
 
     @TempDir
     static Path directory;
@@ -152,6 +184,67 @@ class PublicRoutesTest {
         assertThat(request.headers.get(HttpHeaders.AUTHORIZATION)).isEqualTo("Bearer " + token);
     }
 
+    // Implements: [REQ-01] [REQ-02] [AC-25] [AC-27]
+    @ParameterizedTest(name = "AC-25/27 {0} 原样转发到数据服务一次")
+    @EnumSource(ImportRoute.class)
+    void forwardsImportStepToDataService(ImportRoute route) throws Exception {
+        String token = jwt("valid");
+        EntityExchangeResult<byte[]> result = importRequest(route, route.uri, token).exchange().expectBody().returnResult();
+        assertThat(result.getRawStatusCode()).as("%s %s，下游收到 %d 次", route.method, route.uri, FORWARDED.size())
+                .isEqualTo(200);
+        assertThat(result.getResponseHeaders().getFirst("X-Test-Service")).isEqualTo(DATA);
+        Forwarded request = onlyForwarded();
+        assertThat(request.method).isEqualTo(route.method.name());
+        assertThat(request.uri).isEqualTo(route.uri);
+        assertThat(request.headers.get(HttpHeaders.AUTHORIZATION)).isEqualTo("Bearer " + token);
+        assertThat(request.headers.get("X-Request-Id")).isNotBlank()
+                .isEqualTo(result.getResponseHeaders().getFirst("X-Request-Id"));
+        assertThat(request.body).isEqualTo(route.body);
+        if (route.contentType != null) {
+            assertThat(MediaType.parseMediaType(request.headers.get(HttpHeaders.CONTENT_TYPE))).isEqualTo(route.contentType);
+        }
+    }
+
+    // Implements: [REQ-01] [AC-25]
+    @ParameterizedTest(name = "AC-25 {0} 拒绝 {1} JWT 且不转发")
+    @MethodSource("importRoutesWithInvalidJwt")
+    void rejectsInvalidJwtForEachImportStep(ImportRoute route, String reason) throws Exception {
+        String token = "missing".equals(reason) ? null : jwt(reason);
+        importRequest(route, route.uri, token).exchange().expectStatus().isUnauthorized();
+        assertThat(FORWARDED).isEmpty();
+    }
+
+    static Stream<Arguments> importRoutesWithInvalidJwt() {
+        return Arrays.stream(ImportRoute.values()).flatMap(route -> Stream.of("missing", "signature", "issuer", "audience", "expired")
+                .map(reason -> Arguments.of(route, reason)));
+    }
+
+    // Implements: [REQ-02] [AC-25] [AC-27] [INV-07]
+    @ParameterizedTest(name = "AC-25/27 {0} 遇到下游 {1} 时只转发一次")
+    @CsvSource({"SAVE_MAPPING,unavailable", "SAVE_MAPPING,disconnect", "GENERATE_PREVIEW,unavailable", "GENERATE_PREVIEW,disconnect"})
+    void neverReplaysMappingOrPreview(ImportRoute route, String failure) throws Exception {
+        String uri = route.uri + "?failure=" + failure;
+        EntityExchangeResult<byte[]> result = importRequest(route, uri, jwt("valid")).exchange().expectBody().returnResult();
+        assertThat(result.getStatus().is5xxServerError()).as("%s %s 实际状态 %d，下游收到 %d 次",
+                route.method, uri, result.getRawStatusCode(), FORWARDED.size()).isTrue();
+        if ("unavailable".equals(failure)) {
+            assertThat(result.getRawStatusCode()).isEqualTo(503);
+        }
+        Forwarded request = onlyForwarded();
+        assertThat(request.uri).isEqualTo(uri);
+        assertThat(request.method).isEqualTo(route.method.name());
+        assertThat(request.body).isEqualTo(route.body);
+    }
+
+    private WebTestClient.RequestHeadersSpec<?> importRequest(ImportRoute route, String uri, String token) {
+        WebTestClient.RequestBodySpec request = gateway.method(route.method).uri(uri);
+        if (token != null) {
+            request.headers(headers -> headers.setBearerAuth(token));
+        }
+        return route.contentType == null ? request
+                : request.contentType(route.contentType).bodyValue(route.body.getBytes(StandardCharsets.UTF_8));
+    }
+
     // Verifies: [AC-24] [INV-01].
     @Test
     @DisplayName("AC-24 上传声明长度超限时网关拒绝转发")
@@ -189,9 +282,10 @@ class PublicRoutesTest {
         assertThat(FORWARDED).isEmpty();
     }
 
-    // Implements: [REQ-01] [AC-25], plan §3 internal routes and unlisted methods have no upstream mapping.
+    // Implements: [REQ-01] [REQ-02] [AC-25] [AC-27], plan §3 internal routes and unlisted methods have no upstream mapping.
     @ParameterizedTest(name = "AC-25 非白名单 {0} {1} 不会到达任一下游")
     @CsvSource({"POST,/internal/authorizations/check", "POST,/api/internal/authorizations/check",
+            "POST," + TEMPLATE, "POST," + MAPPING, "DELETE," + MAPPING, "GET," + PREVIEW, "PUT," + PREVIEW,
             "PUT,/api/session", "DELETE,/api/scopes/101/import-batches/42", "GET,/api/scopes/101/import-batches/42/submit",
             "GET,/api/scopes/other/import-batches", "GET,/api/scopes/101/recruitment-publications/42/rows"})
     void doesNotRouteInternalOrUnlistedRequests(String method, String uri) throws Exception {

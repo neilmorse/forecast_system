@@ -139,6 +139,11 @@ public class GatewayErrorHandler implements ErrorWebExceptionHandler {
         if (row.isIntegralNumber() && row.canConvertToInt() && row.intValue() > 0) {
             projected.set("rowNumber", row);
         }
+        // Implements: [REQ-02] [AC-27]. Keep the source position of each conflicting column.
+        JsonNode sourceIndex = issue.path("sourceIndex");
+        if (sourceIndex.isIntegralNumber() && sourceIndex.canConvertToInt() && sourceIndex.intValue() > 0) {
+            projected.set("sourceIndex", sourceIndex);
+        }
         if (nonblankText(issue.path("field"))) {
             projected.set("field", issue.path("field"));
         }
