@@ -126,6 +126,13 @@ public class ImportSubmitService {
                     || (change.confirmedBy != null && !sourcePolicy.canCheckEvidence(change, policies)))) {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN, "来源用途不允许核验");
             }
+            List<PreparedRow> decisions = currentDecisions(scopeId, rows, fields);
+            for (int index = 0; index < rows.size(); index++) {
+                if (!matchesPreview(rows.get(index), decisions.get(index))) {
+                    rejectStalePreview(batch);
+                    return Optional.empty();
+                }
+            }
             List<FieldChange> unconfirmed = changes.stream().filter(change -> change.confirmedBy == null).collect(Collectors.toList());
             if (!unconfirmed.isEmpty()) {
                 return Optional.of(rejectUnconfirmed(batch, rows, unconfirmed));
@@ -134,13 +141,6 @@ public class ImportSubmitService {
                 throw new IllegalStateException("核验齐全的导入批次未就绪");
             }
 
-            List<PreparedRow> decisions = currentDecisions(scopeId, rows, fields);
-            for (int index = 0; index < rows.size(); index++) {
-                if (!matchesPreview(rows.get(index), decisions.get(index))) {
-                    rejectStalePreview(batch);
-                    return Optional.empty();
-                }
-            }
             LocalDateTime completedAt = nowUtc();
             int inserts = publish(batch, decisions, changes, completedAt);
             requireOne(batches.commitBatch(scopeId, batch.id, revision, completedAt), "更新批次生效结果");

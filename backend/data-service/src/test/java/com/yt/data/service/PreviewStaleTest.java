@@ -58,6 +58,19 @@ class PreviewStaleTest extends ReviewServiceTestSupport {
         }
     }
 
+    @Test
+    @DisplayName("AC-23 待核验预览中的已有发布变化时整批退回并提示重新预览")
+    void rejectsAStalePreviewEvenWhenAConfirmationIsMissing() throws Exception {
+        long first = seedPublications().get(0).publicationId;
+        Batch pending = preview(scope, fileOf(Format.CSV, "headcountChange", "missingIdentifiers"), Format.CSV);
+        assertThat(pending.status).isEqualTo("REVIEW_REQUIRED");
+        assertConflict(submitWhileAnotherConnectionChanges(pending, writer -> updateHeadcount(writer, first)),
+                "PREVIEW_STALE");
+        assertThat(batches.findBatch(scope, pending.id)).get().extracting(batch -> batch.status).isEqualTo("REJECTED");
+        assertThat(publications.findEvidenceByBatch(scope, pending.id)).isEmpty();
+        assertThat(publications.findPublication(scope, first)).get().extracting(p -> p.headcount).isEqualTo("9");
+    }
+
     // Verifies: [REQ-02] [AC-23] [INV-07].
     @ParameterizedTest(name = "AC-23 {0}，整批退回并保留已生效的数据")
     @EnumSource(Change.class)
