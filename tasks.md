@@ -1232,6 +1232,35 @@ pnpm --dir frontend exec playwright test tests/e2e/manual-import.spec.ts
 | AC-30 | 旧预览禁提，六项可核对且完全一致方可沿用核验 | T149 → T150、T151 → T152、T084 → T085 | T088、T110 | 旧修订不能提交，仅出处变化的行重核 | 旧修订不能提交，仅出处变化的行重核 |
 | AC-31 | 最近任务展示文件名、标识、时间、状态及两种终态的行结果 | T138 → T139、T144 → T145 | T148、T110 | 最近任务可查成功与退回明细 | 最近任务可查成功与退回明细 |
 
+### T110 人工导入 E2E 独立复验（2026-12-08）
+
+测试提交 `c5c85579fb70c1dbb91c9e951f0dc7923ecffe26` 直接基于 `077ed39`，变更限于三个正式导入 Playwright 测试文件、共用 helper 和一份合成样本。在干净工作树从源码构建网关、用户服务、数据服务及前端，并核对容器实际挂载了该工作树的产物。
+
+| 测试文件 | 通过 / 收集 | 验证内容 |
+| --- | --- | --- |
+| `manual-import.spec.ts` | 14 / 14 | 四组格式与表头等价、百行三错、重复目标、分析缺项、权限及最近任务 |
+| `review-import.spec.ts` | 20 / 20 | 发布识别、字段核验、整批退回、另一会话更新已有发布、改映射后重验 |
+| `import-failures.spec.ts` | 10 / 10 | 并发提交、预览过期、撤权、隐私展示、依赖故障与回执丢失 |
+
+本轮覆盖 AC-02、AC-18 至 AC-31，共 15 项。44 项全部通过，耗时 2 分 39 秒，0 跳过、0 重试。AC-23 在 XLSX 和 UTF-8 CSV 下均验证了另一会话先把人数从 3 改为 4 后，拟改为 5 的旧预览返回 `409 PREVIEW_STALE`，正式人数仍为 4。AC-27 在两种格式下均验证了重复目标返回 `422 DUPLICATE_TARGET_MAPPING` 后，原映射和修订号保留，原预览仍可提交。本轮结果支持这 5 个文件独立交付。
+
+构建命令在该提交的干净工作树根目录执行。本次使用 JDK 8、Node 24、pnpm 12 和本机依赖缓存。
+
+```bash
+./backend/mvnw -o -f backend/pom.xml -DskipTests package
+pnpm --dir frontend install --offline --frozen-lockfile
+pnpm --dir frontend run typecheck
+pnpm --dir frontend run build
+```
+
+按 T111 的复跑条件使用独立 `forcast-m3-*` Compose 项目及合成账号。初始化 Nacos 配置、用户库 V001 和数据服务库至 V007，启动 Nginx 与三个业务服务。将 `PLAYWRIGHT_BASE_URL` 指向本机 Nginx HTTPS 入口，`M1_VITE_URL` 指向同一网关的本机 Vite 入口。导出 `M3_COMPOSE_PROJECT`、Compose 环境、合成账号密码与哈希后运行以下命令。
+
+```bash
+pnpm --dir frontend exec playwright test \
+  tests/e2e/manual-import.spec.ts tests/e2e/review-import.spec.ts \
+  tests/e2e/import-failures.spec.ts --workers=1 --retries=0
+```
+
 ## 后续／待确认
 
 | 来源 | 本次合成验收口径与后续决策 |

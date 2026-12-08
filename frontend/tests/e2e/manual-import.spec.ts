@@ -7,7 +7,7 @@ import type { ImportBatchView, ImportRowView, MappingView } from '../../src/api/
 import type { Page as ApiPage } from '../../src/api/types/page'
 import type { PublicationView } from '../../src/api/types/publications'
 import { root, fixturePath, scope, batchApi, publicationApi, analyst, otherScopeAnalyst, teacher,
-  environment, loopbackOrigin, importDatabase, gatewayResponse, gatewayStatus, login, upload, batchCount,
+  environment, loopbackOrigin, importDatabase, gatewayResponse, gatewayStatus, login, upload, batchCount, batchRow,
   startBatch, target, saveMapping, preview } from './import-support'
 
 const { mysql, resetBaseline, formalSnapshot } = importDatabase('M1')
@@ -15,15 +15,26 @@ test.use({ ignoreHTTPSErrors: true })
 
 async function verifyRejection(page: Page, origin: string, format: string) {
   const before = formalSnapshot()
-  const created = await startBatch(page, origin, `invalid-100.${format}`)
+  // AC-31 exposes only approved fixture basenames (plan §4), including for rejected batches.
+  const filename = `standard.${format}`
+  const created = await startBatch(page, origin, {
+    name: filename,
+    mimeType: format === 'csv' ? 'text/csv' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: readFileSync(fixturePath(`invalid-100.${format}`)),
+  })
   await saveMapping(page, origin, created.id)
   const rejection = await preview(page, origin, created.id)
   await gatewayStatus(rejection, 422)
   const { batchId } = await rejection.json()
   // Open the persisted rejection again from recent tasks.
-  await page.getByRole('heading', { name: '整批退回' }).waitFor()
+  const rejected = page.getByRole('region', { name: '整批退回', exact: true })
+  const completionTime = rejected.locator('time')
+  await expect(completionTime).toHaveAttribute('datetime', /\d{4}-\d{2}-\d{2}T/)
+  const processedAt = await completionTime.getAttribute('datetime')
   await page.getByRole('link', { name: '返回批次列表' }).click()
   const entry = page.getByRole('row').filter({ has: page.getByRole('link', { name: batchId, exact: true }) })
+  await expect(entry).toContainText(filename)
+  await expect(entry.locator('time')).toHaveAttribute('datetime', processedAt!)
   await expect(entry).toContainText('整批退回')
   await entry.getByRole('link').click()
   expect(batchId).toMatch(/^\d+$/)
@@ -41,7 +52,7 @@ async function verifyRejection(page: Page, origin: string, format: string) {
       currentPage++
       await expect(pagination.getByText(`第 ${currentPage} / 5 页`, { exact: true })).toBeVisible()
     }
-    const row = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: `第 ${problem.rowNumber} 行`, exact: true }) })
+    const row = batchRow(page, problem.rowNumber)
     const issue = row.getByRole('list', { name: '行问题' }).getByRole('listitem')
     await expect(issue).toHaveCount(1)
     await expect(issue).toContainText(`字段 ${problem.fields[0]}`)
@@ -74,7 +85,7 @@ async function verifyAccessDenial(page: Page, origin: string, format: string, ba
       await gatewayStatus(await listed, 403)
       const publications = page.getByRole('region', { name: '招聘发布', exact: true })
       await expect(publications.getByRole('alert')).toContainText('权限不足')
-      await expect(publications.getByText('数据分析助理')).toHaveCount(0)
+      await expect(publications.getByText(mappingCases.rows[0].fields.jobTitle, { exact: true })).toHaveCount(0)
     }
     for (const path of [
       `${batchApi}?page=1&size=20`, `${batchApi}/${batchId}`, `${batchApi}/${batchId}/mapping`,
@@ -84,44 +95,52 @@ async function verifyAccessDenial(page: Page, origin: string, format: string, ba
       expect(denial.status(), `${account.role} ${path}`).toBe(403)
       const body = await denial.json()
       expect(body).toEqual({ code: 'FORBIDDEN', issues: [], message: expect.any(String), requestId: expect.any(String) })
-      expect(body.message).not.toMatch(/合成企业|合成招聘公告|数据分析助理/)
+      expect(body.message).not.toMatch(/合成设备公司|合成招聘公告|设备工程师/)
     }
   }
 }
 
-// Verifies: [AC-27] [AC-28]. A rejected save preserves the server mapping and all selected positions.
-async function correctAliasMapping(page: Page, origin: string, batch: ImportBatchView, token: string) {
+async function rejectDuplicateRegion(page: Page, origin: string, id: string, token: string) {
   const headers = { Authorization: `Bearer ${token}` }
-  const path = `${batchApi}/${batch.id}/mapping`
-  const original = await (await page.request.get(origin + path, { headers })).json()
-  await target(page, 9).selectOption('region')
-  await target(page, 10).selectOption('region')
-  const duplicate = gatewayResponse(page, origin, path, 'PUT')
+  const path = `${batchApi}/${id}/mapping`
+  const read = async () => (await page.request.get(origin + path, { headers, failOnStatusCode: true })).json()
+  const original: MappingView = await read()
+  for (const index of [9, 10]) await target(page, index).selectOption('region')
+  const pending = gatewayResponse(page, origin, path, 'PUT')
   await page.getByRole('button', { name: '保存映射' }).click()
-  const response = await duplicate
+  const response = await pending
   await gatewayStatus(response, 422)
-  expect((await response.json()).issues.map((issue: { sourceIndex: number }) => issue.sourceIndex)).toEqual([9, 10])
-  expect(await (await page.request.get(origin + path, { headers })).json()).toEqual(original)
-  await expect(page.getByRole('combobox').and(page.locator('[aria-invalid=true]'))).toHaveCount(2)
-  for (const index of [9, 10]) await expect(target(page, index)).toHaveValue('region')
-  for (const col of mappingCases.columns.aliases) {
-    await target(page, col.sourceIndex).selectOption(col.sourceIndex === 3 || col.targetField === null
-      ? { label: '跳过' } : col.targetField)
+  const error = await response.json()
+  expect(error.code).toBe('DUPLICATE_TARGET_MAPPING')
+  expect(error.issues).toHaveLength(2)
+  for (const index of [9, 10]) {
+    expect(error.issues).toContainEqual(expect.objectContaining({ sourceIndex: index, field: 'region' }))
+    await expect(target(page, index)).toHaveAttribute('aria-invalid', 'true')
+    await expect(target(page, index)).toHaveValue('region')
   }
-  const incomplete = await saveMapping(page, origin, batch.id)
-  const missing = await preview(page, origin, batch.id)
-  await gatewayStatus(missing, 422)
-  expect(await missing.json()).toMatchObject({ code: 'MISSING_REQUIRED_MAPPING', issues: [{ field: 'sourceChannel' }] })
-  await expect(page.getByRole('alert')).toContainText('缺少来源渠道映射')
-  const blocked = await page.request.post(`${origin}${batchApi}/${batch.id}/submit`, { headers, data: { revision: incomplete.revision } })
-  expect(blocked.status()).toBe(409)
-  expect(await blocked.json()).toMatchObject({ code: 'PREVIEW_REQUIRED' })
-  expect(formalSnapshot()).toBe('')
-  await target(page, 3).selectOption('sourceChannel')
+  expect(await read()).toEqual(original)
 }
 
-// Verifies: [AC-02] [AC-18] [AC-25] [AC-27] [AC-28] [AC-29] [AC-31]
-test('新版 M1 四次独立校验、提交、最近任务和发布查询', async ({ page, baseURL }) => {
+async function selectAliases(page: Page, omitSource = false) {
+  for (const col of mappingCases.columns.aliases) {
+    const choice = omitSource && col.targetField === 'sourceChannel' ? null : col.targetField
+    await target(page, col.sourceIndex).selectOption(choice ?? { label: '跳过' })
+  }
+}
+
+async function commitStandardBatch(page: Page, origin: string, format: string) {
+  const batch = await startBatch(page, origin, `standard.${format}`)
+  await saveMapping(page, origin, batch.id)
+  await gatewayStatus(await preview(page, origin, batch.id), 200)
+  const done = gatewayResponse(page, origin, `${batchApi}/${batch.id}/submit`, 'POST')
+  await page.getByRole('button', { name: '提交整批' }).click()
+  await gatewayStatus(await done, 200)
+  await expect(page.getByRole('heading', { name: '导入成功' })).toBeVisible()
+  return batch.id
+}
+
+// Verifies: [AC-02] [AC-27] [AC-31]
+test('AC-02/AC-27/AC-31 四组独立导入的校验、提交、最近任务和发布查询等价', async ({ page, baseURL }) => {
   test.setTimeout(240_000)
   const origin = loopbackOrigin(baseURL, 'https:')
   const results = []
@@ -137,7 +156,10 @@ test('新版 M1 四次独立校验、提交、最近任务和发布查询', asyn
         await page.getByRole('button', { name: `下载 ${format.toUpperCase()} 模板` }).click()
         expect((await download).suggestedFilename()).toBe(`import-template.${format}`)
         const created = await startBatch(page, origin, filename)
-        if (kind === 'aliases') await correctAliasMapping(page, origin, created, session.accessToken)
+        if (kind === 'aliases') {
+          await rejectDuplicateRegion(page, origin, created.id, session.accessToken)
+          await selectAliases(page)
+        }
         const saved = await saveMapping(page, origin, created.id)
         expect(saved.columns.map(({sourceIndex, sourceName, targetField}) => ({sourceIndex, sourceName, targetField})))
           .toEqual(mappingCases.columns[kind])
@@ -156,7 +178,7 @@ test('新版 M1 四次独立校验、提交、最近任务和发布查询', asyn
           const fields = { ...expected.fields, obtainedAt: new Date(expected.fields.obtainedAt).toISOString().replace('.000Z','Z') }
           expect({ ...row.fields, ...row.sources[0] }).toMatchObject(fields)
         }
-        const first = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: '第 2 行', exact: true }) })
+        const first = batchRow(page, 2)
         await expect(first).toContainText('原始发布日期未知')
         await expect(first.getByRole('list', { name: '分析缺项' }).getByRole('listitem')).toHaveCount(4)
         // Reopen the mapping after validation to read the samples selected under the saved targets.
@@ -208,19 +230,19 @@ test('新版 M1 四次独立校验、提交、最近任务和发布查询', asyn
           const { fields, sources }: PublicationView = await (await loaded).json()
           expect(fields).toMatchObject(row.fields)
           expect(sources).toEqual(row.sources)
+          const detail = page.getByRole('region', { name: '招聘发布详情', exact: true })
+          const expected = mappingCases.rows.find(item => item.rowNumber === row.rowNumber)!.fields
+          await expect(detail.getByText('招聘人数', { exact: true }).locator('+ dd')).toHaveText(expected.headcount ?? '未知')
+          await expect(detail.getByText('原始发布日期', { exact: true }).locator('+ dd')).toHaveText(expected.publishedOn ?? '未知')
+          await expect(detail).toContainText(expected.sourceChannel)
+          await expect(detail).toContainText(expected.provenance)
+          await expect(detail.locator('time')).toHaveAttribute('datetime', row.sources[0].obtainedAt!)
           publications.push({ fields, sources })
         }
         const persisted = mysql('data_db', `SELECT JSON_ARRAY(p.company_name,p.job_title,p.work_city,p.industry_category,
           p.published_on,p.headcount,p.region,p.salary,p.skill_requirements,s.obtained_at,s.provenance,s.source_publication_number)
           FROM recruitment_publication p JOIN publication_source s ON s.publication_id=p.id ORDER BY s.\`row_number\`;`)
         expect(persisted.split('\n')).toHaveLength(4)
-        if (kind === 'standard') {
-          await page.getByRole('link', { name: '返回批次列表' }).click()
-          await verifyRejection(page, origin, format)
-          const before = formalSnapshot()
-          await verifyAccessDenial(page, origin, format, created.id, list.items[0].id)
-          expect(formalSnapshot()).toBe(before)
-        }
         return { counts: summary.counts, rows: businessRows(rows.items), publications, persisted }
       }))
     }
@@ -238,10 +260,92 @@ test('新版 M1 四次独立校验、提交、最近任务和发布查询', asyn
   expect((await page.request.post(`${origin}/internal/authorizations/check`)).status()).toBe(404)
 })
 
-// Verifies: [AC-28]. A mapped but blank source channel is a row error on the original batch.
-// Implements: [AC-28]. The same missing source value must reject both formats.
 for (const format of ['xlsx', 'csv'] as const) {
-  test(format + ' [AC-28] 来源渠道已映射但第 3 行为空，整批退回且零写入', async ({ page, baseURL }) => {
+  test('AC-18/AC-31 百行三错整批退回，最近任务可定位问题且正式数据不变 · ' + format, async ({ page, baseURL }) => {
+    const origin = loopbackOrigin(baseURL, 'https:')
+    resetBaseline()
+    await login(page, origin)
+    await commitStandardBatch(page, origin, format)
+    await page.getByRole('link', { name: '返回批次列表' }).click()
+    await verifyRejection(page, origin, format)
+  })
+
+  test('AC-25 超出角色或范围的上传及结果查询被拒绝 · ' + format, async ({ page, baseURL }) => {
+    const origin = loopbackOrigin(baseURL, 'https:')
+    resetBaseline()
+    await login(page, origin)
+    const id = await commitStandardBatch(page, origin, format)
+    const publicationId = mysql('data_db', 'SELECT MIN(id) FROM recruitment_publication')
+    expect(publicationId).toMatch(/^\d+$/)
+    const before = formalSnapshot()
+    await verifyAccessDenial(page, origin, format, id, publicationId)
+    expect(formalSnapshot()).toBe(before)
+  })
+
+  test('AC-27 重复目标拒绝后仍可提交原预览 · ' + format, async ({ page, baseURL }) => {
+    const origin = loopbackOrigin(baseURL, 'https:')
+    resetBaseline()
+    const session = await login(page, origin)
+    const batch = await startBatch(page, origin, `standard.${format}`)
+    await saveMapping(page, origin, batch.id)
+    const response = await preview(page, origin, batch.id)
+    await gatewayStatus(response, 200)
+    const prepared: ImportBatchView = await response.json()
+    expect(prepared.status).toBe('READY')
+    await page.getByRole('button', { name: '查看或修改映射' }).click()
+    await rejectDuplicateRegion(page, origin, batch.id, session.accessToken)
+
+    const done = gatewayResponse(page, origin, `${batchApi}/${batch.id}/submit`, 'POST')
+    await page.getByRole('button', { name: '提交整批' }).click()
+    const committed = await done
+    await gatewayStatus(committed, 200)
+    expect(committed.request().postDataJSON()).toMatchObject({ revision: prepared.revision })
+    expect(await committed.json()).toMatchObject({ id: batch.id, status: 'COMMITTED', counts: prepared.counts })
+    await expect(page.getByRole('heading', { name: '导入成功' })).toBeVisible()
+  })
+
+  test('AC-28 缺少来源渠道映射时不能提交，补上目标字段后可重新校验 · ' + format, async ({ page, baseURL }) => {
+    const origin = loopbackOrigin(baseURL, 'https:')
+    resetBaseline()
+    const session = await login(page, origin)
+    const headers = { Authorization: `Bearer ${session.accessToken}` }
+    const created = await startBatch(page, origin, `aliases.${format}`)
+    await selectAliases(page, true)
+    const incomplete = await saveMapping(page, origin, created.id)
+    const missing = await preview(page, origin, created.id)
+    await gatewayStatus(missing, 422)
+    expect(await missing.json()).toMatchObject({ code: 'MISSING_REQUIRED_MAPPING', issues: [{ field: 'sourceChannel' }] })
+    await expect(page.getByRole('alert')).toContainText('缺少来源渠道映射')
+    const blocked = await page.request.post(`${origin}${batchApi}/${created.id}/submit`, { headers, data: { revision: incomplete.revision } })
+    expect(blocked.status()).toBe(409)
+    expect(await blocked.json()).toMatchObject({ code: 'PREVIEW_REQUIRED' })
+    expect(formalSnapshot()).toBe('')
+    await target(page, 3).selectOption('sourceChannel')
+    await saveMapping(page, origin, created.id)
+    await gatewayStatus(await preview(page, origin, created.id), 200)
+    await expect(page.getByRole('heading', { name: '可提交' })).toBeVisible()
+  })
+
+  test('AC-29 成功结果逐行列出实际分析缺项，缺失日期显示未知 · ' + format, async ({ page, baseURL }) => {
+    const origin = loopbackOrigin(baseURL, 'https:')
+    resetBaseline()
+    await login(page, origin)
+    await commitStandardBatch(page, origin, format)
+    const labels: Record<string, string> = { workCity: '工作城市', industryCategory: '行业分类',
+      skillRequirements: '技能要求', publishedOn: '原始发布日期' }
+    for (const expected of mappingCases.rows) {
+      const row = batchRow(page, expected.rowNumber)
+      await expect(row.getByRole('cell', { name: '新增', exact: true })).toBeVisible()
+      const missing = row.getByRole('list', { name: '分析缺项' }).getByRole('listitem')
+      const expectedLabels = expected.missingAnalysisFields.map(field => labels[field])
+      await expect(missing).toHaveCount(expectedLabels.length)
+      for (const label of expectedLabels) await expect(missing.filter({ hasText: label })).toHaveCount(1)
+      await expect(row.getByText('原始发布日期', { exact: true }).and(row.locator('dt')).locator('+ dd'))
+        .toHaveText(expected.fields.publishedOn ?? '未知')
+    }
+  })
+
+  test('AC-28 来源渠道已映射但第 3 行为空，整批退回且零写入 · ' + format, async ({ page, baseURL }) => {
     const origin = loopbackOrigin(baseURL, 'https:')
     resetBaseline()
     const session = await login(page, origin)
@@ -252,9 +356,7 @@ for (const format of ['xlsx', 'csv'] as const) {
       [root + 'frontend/tests/e2e/review-file.py', format, fixturePath('aliases.xlsx'), '--from-csv'], { input: missingValue })
     const mimeType = format === 'csv' ? 'text/csv' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     const batch = await startBatch(page, origin, { name: 'aliases.' + format, mimeType, buffer })
-    for (const col of mappingCases.columns.aliases) {
-      await target(page, col.sourceIndex).selectOption(col.targetField ?? { label: '跳过' })
-    }
+    await selectAliases(page)
     await saveMapping(page, origin, batch.id)
     const rejected = await preview(page, origin, batch.id)
     await gatewayStatus(rejected, 422)
@@ -262,7 +364,7 @@ for (const format of ['xlsx', 'csv'] as const) {
       expect.objectContaining({ rowNumber: 3, field: 'sourceChannel' }),
     ]) })
     await expect(page.getByRole('heading', { name: '整批退回' })).toBeVisible()
-    const bad = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: '第 3 行', exact: true }) })
+    const bad = batchRow(page, 3)
     await expect(bad.getByRole('list', { name: '行问题' })).toContainText('来源渠道')
     const headers = { Authorization: `Bearer ${session.accessToken}` }
     const receipt: ImportBatchView = await (await page.request.get(`${origin}${batchApi}/${batch.id}`, { headers })).json()
@@ -271,10 +373,9 @@ for (const format of ['xlsx', 'csv'] as const) {
     expect(formalSnapshot()).toBe('')
   })
 
-  // Verifies: [AC-29] [AC-31]. Exercise V006 receipts with the data backfill from the actual V007 migration.
 }
 
-test('[AC-31] 最近任务可回查历史成功与退回批次', async ({ page, baseURL }) => {
+test('AC-31 最近任务可回查历史成功与退回批次', async ({ page, baseURL }) => {
   resetBaseline()
   mysql('data_db', readFileSync(`${root}backend/data-service/src/test/resources/fixtures/v006_batches.sql`, 'utf8'))
   const migration = readFileSync(`${root}backend/data-service/src/main/resources/db/migration/V007__batch_column_mapping.sql`, 'utf8')

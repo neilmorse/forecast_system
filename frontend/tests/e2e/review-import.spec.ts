@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test'
 import cases from '../../../tests/fixtures/imports/review-cases.json' with { type: 'json' }
 import type { ImportRowView } from '../../src/api/types/imports'
 import { root, fixturePath, batchApi, importDatabase, loopbackOrigin, gatewayResponse, gatewayStatus,
-  login, upload, startBatch, target, saveMapping, preview } from './import-support'
+  login, upload, batchRow, startBatch, target, saveMapping, preview } from './import-support'
 
 const { mysql, resetBaseline, formalSnapshot } = importDatabase('M2')
 test.use({ ignoreHTTPSErrors: true })
@@ -76,6 +76,15 @@ async function rows(page: Page, origin: string, id: string, token: string): Prom
   return (await response.json()).items
 }
 
+async function expectReviewedPublication(page: Page, headcount: string) {
+  await page.getByRole('link', { name: '查看招聘发布' }).click()
+  await page.getByRole('button', { name: '查看详情：数据分析助理', exact: true }).click()
+  const detail = page.getByRole('region', { name: '招聘发布详情', exact: true })
+  await expect(detail).toContainText(cases.rows.first.sourcePublicationNumber)
+  await expect(detail.getByText('招聘人数', { exact: true }).locator('+ dd')).toHaveText(headcount)
+  await expect(detail.getByText('学历', { exact: true }).locator('+ dd')).toHaveText(cases.rows.first.education)
+}
+
 interface Scenario {
   specIds: string[]
   files: Record<string, string[]>
@@ -90,7 +99,7 @@ interface Scenario {
 // Implements: [AC-19] [AC-20] [AC-21] [AC-22] [AC-26]. Each format and case starts with independent grants and databases.
 for (const format of ['xlsx', 'csv'] as const) {
   for (const [name, scenario] of Object.entries<Scenario>(cases.cases)) {
-    test(format + ' ' + scenario.specIds.join('/') + ' ' + name, async ({ page, baseURL }) => {
+    test(scenario.specIds.join('/') + ' ' + name + ' · ' + format, async ({ page, baseURL }) => {
       test.setTimeout(90000)
       reset()
       const origin = loopbackOrigin(baseURL, 'https:')
@@ -119,7 +128,7 @@ for (const format of ['xlsx', 'csv'] as const) {
         for (const warning of step.warnings ?? []) {
           const actual = previewRows.flatMap(r => r.warnings).find(w => w.code === warning.code && w.rowNumber === warning.rowNumber)
           expect(actual).toBeDefined()
-          await expect(page.getByText(actual!.message).first()).toBeVisible()
+          await expect(batchRow(page, warning.rowNumber)).toContainText(actual!.message)
         }
         for (const change of step.changes ?? []) {
           const diff = previewRows.find(r => r.rowNumber === change.rowNumber)?.changes.find(c => c.field === change.field)
@@ -143,7 +152,7 @@ for (const format of ['xlsx', 'csv'] as const) {
               const actual = issues.find(i => i.rowNumber === expected.rowNumber && i.field === field)
               expect(actual).toBeDefined()
               if (expected.code) expect(actual!.code).toBe(expected.code)
-              await expect(page.getByText(actual!.message).first()).toBeVisible()
+              await expect(batchRow(page, expected.rowNumber).getByRole('list', { name: '行问题' })).toContainText(actual!.message)
             }
           }
         } else {
@@ -151,7 +160,25 @@ for (const format of ['xlsx', 'csv'] as const) {
           for (const change of step.changes ?? []) {
             await expect(page.getByText('核验依据 ' + change.basis, { exact: true })).toBeVisible()
           }
-          if (step.rowActions.every(action => action === 'SKIP')) expect(identities()).toBe(before[1])
+          if (step.rowActions.every(action => action === 'SKIP')) {
+            expect(identities()).toBe(before[1])
+            for (const row of previewRows) {
+              await expect(batchRow(page, row.rowNumber).getByRole('cell', { name: '跳过', exact: true })).toBeVisible()
+            }
+          }
+          if (name === 'missing-and-distinct-identifiers') {
+            for (const [i, key] of scenario.files[step.file].entries()) {
+              const row = batchRow(page, i + 2)
+              const fields = cases.rows[key as RowName]
+              await expect(row.getByRole('cell', { name: '新增', exact: true })).toBeVisible()
+              await expect(row).toContainText(fields.provenance)
+              if ('sourcePublicationNumber' in fields) await expect(row).toContainText(fields.sourcePublicationNumber)
+            }
+            await page.getByRole('link', { name: '查看招聘发布' }).click()
+            await expect(page.getByRole('button', { name: '查看详情：数据分析助理', exact: true })).toHaveCount(2)
+            await expect(page.getByRole('button', { name: '查看详情：数据整理助理', exact: true })).toHaveCount(1)
+          }
+          if (name === 'confirmed-headcount') await expectReviewedPublication(page, cases.rows.headcountChange.headcount)
         }
         await page.getByRole('link', { name: '返回批次列表' }).click()
       }
@@ -164,8 +191,42 @@ for (const format of ['xlsx', 'csv'] as const) {
     })
   }
 
+  test('AC-23 已有发布被另一会话修改，旧预览整批退回并保留生效人数 · ' + format, async ({ page, browser, baseURL }) => {
+    reset()
+    const origin = loopbackOrigin(baseURL, 'https:')
+    await login(page, origin)
+    await seed(page, origin, format, ['first'])
+    const stale = await generate(page, origin, fileFor(format, ['headcountChange']))
+    const evidence = '第 2 行招聘人数核验依据'
+    await page.getByLabel(evidence, { exact: true }).fill('核对第一次人数勘误')
+    await saveReview(page, origin, stale.batch.id)
+    await expect(page.getByRole('heading', { name: '可提交' })).toBeVisible()
+
+    const other = await browser.newContext({ ignoreHTTPSErrors: true })
+    try {
+      const winner = await other.newPage()
+      await login(winner, origin)
+      const update = await generate(winner, origin, fileFor(format, ['competingHeadcount']))
+      await winner.getByLabel(evidence, { exact: true }).fill('核对第二次人数勘误')
+      await saveReview(winner, origin, update.batch.id)
+      await submit(winner, origin, update.batch.id)
+      await expect(winner.getByRole('heading', { name: '导入成功' })).toBeVisible()
+
+      const before = snapshot()
+      expect(await submit(page, origin, stale.batch.id, 409)).toMatchObject({ code: 'PREVIEW_STALE' })
+      await expect(page.getByRole('heading', { name: '整批退回' })).toBeVisible()
+      await expect(page.getByRole('alert')).toContainText('预览已过期，请重新预览并核对')
+      await expect(page.getByRole('link', { name: '重新上传并预览' })).toBeVisible()
+      expect(snapshot()).toEqual(before)
+
+      await expectReviewedPublication(winner, cases.rows.competingHeadcount.headcount)
+    } finally {
+      await other.close()
+    }
+  })
+
   // Implements: [AC-21] [AC-22] [AC-30]. Change only one row's provenance and compare the other confirmation exactly.
-  test(format + ' AC-30 同批修改映射，旧修订禁提，按出处逐项沿用或重核', async ({ page, context, baseURL }) => {
+  test('AC-30 同批修改映射，旧修订禁提，按出处逐项沿用或重核 · ' + format, async ({ page, context, baseURL }) => {
     test.setTimeout(90000)
     reset()
     const origin = loopbackOrigin(baseURL, 'https:')
