@@ -238,187 +238,126 @@ dynamicJson：
 岗位原始标签
 
 ```
-你是招聘岗位技能标签抽取助手。
+你是岗位原始标签提取助手。
 输入JSON数组：{dynamicJson}
 字段说明：
-- jobId、jobName：本条招聘记录的编码、岗位名称。
-- jd：获准用于 AI 处理的脱敏岗位文本，含职责、任职要求或技能要求。
-- sourceTags：可选，招聘网站提供的“职位标签”原文。
+- jobId：招聘记录编码
+- jobName：岗位名称
+- jd：获准用于分析的岗位职责和任职要求原文
 
 任务规则：
-1. 逐岗从 jd 中提取三类原始标签：语言、方法或技术知识归“技能”；软件、框架、平台或设备归“工具”；可执行的工作任务归“工程能力”，保留动作和对象，例如“参与产品需求的评审”。rawTag 保留来源写法，此步不统一大小写、缩写或译名。
-2. 同一句列出多项技术时逐项抽取，共用能说明关系的 evidence。证据要保留“至少一门”“优先”“或”等条件，不能把可选项改成全部必备。重复提及的同一原词同义项保留一条；排除被否定的要求。
-3. sourceTags 只作线索，必须回到 jd 核对。例：“AE、AE经理、客户经理”出现在新媒体营销岗位时，不能据此提取视频制作软件 AE。岗位名、专业名称、学历、年限、福利、招聘人数均不能单独证明一项能力。
+从每条 jd 中提取明确要求的【技能、工具、工程能力】。编程语言和技术方法归为技能，软件和框架归为工具，工程任务保留动作和对象。沿用原词及大小写，并列技术逐项提取，同一记录内同词同义只保留一次。只凭岗位名称、学历或年限不能补出标签。
 
 输出硬性要求：
-1. 只返回标准JSON数组，无解释、Markdown、注释或多余逗号。每条输入按原序输出一次，原样保留 jobId、jobName，追加 status、rawTags。
-2. rawTags 中每项只含 rawTag、type、evidence；type 取上述三类之一，rawTag 和 evidence 均逐字摘自 jd，evidence 仅取足以核对要求的连续片段。
-3. 有标签时 status 为“抽取完成”；有效正文无标签时为“抽取完成，无结果”；jd 缺失或空白时为“岗位文本缺失”。后两种均返回空数组 []。
+1. 只返回标准JSON数组，不要额外解释、markdown或注释；
+2. 按输入顺序逐条保留 jobId、jobName，追加 rawTags 和 status；
+3. rawTags 为数组，每项包含 name（原词）、type（上述三类之一）、evidence（含原词的连续原文，保留“优先”“至少一种”等限定）；
+4. 提取到标签时 status 为“抽取完成”；有效正文无标签时为“抽取完成，无结果”；jd 缺失或空白时为“岗位文本缺失”。后两种的 rawTags 均为 []。
 ```
-
-样本字段对照：A、B、C、E 表取“职位描述”，D 表取“岗位职责”，G 表取“岗位描述”。F 表取“职位描述”，也可用“职位简述”中补充的职责或要求。各表的“岗位”对应 jobName，B 表另有“职位标签”。下例截自样本工作簿 A 表第 5 行、C 表第 5 行、G 表第 13 行；jobId 为示例行标识。
 
 dynamicJson：
 
 ```json
 [
-  {"jobId": "A5", "jobName": "Java开发工程师", "jd": "熟悉java等编程语言，熟悉SpringBoot、SpringCloud等后端框架"},
-  {"jobId": "C5", "jobName": "测试工程师（平台）", "jd": "参与产品需求的评审"},
-  {"jobId": "G13", "jobName": "网络运维", "jd": "有工作经验。专科学历以上。"}
-]
-```
-
-预期输出：
-
-```json
-[
-  {"jobId": "A5", "jobName": "Java开发工程师", "status": "抽取完成", "rawTags": [{"rawTag": "java", "type": "技能", "evidence": "熟悉java等编程语言"}, {"rawTag": "SpringBoot", "type": "工具", "evidence": "熟悉SpringBoot、SpringCloud等后端框架"}, {"rawTag": "SpringCloud", "type": "工具", "evidence": "熟悉SpringBoot、SpringCloud等后端框架"}]},
-  {"jobId": "C5", "jobName": "测试工程师（平台）", "status": "抽取完成", "rawTags": [{"rawTag": "参与产品需求的评审", "type": "工程能力", "evidence": "参与产品需求的评审"}]},
-  {"jobId": "G13", "jobName": "网络运维", "status": "抽取完成，无结果", "rawTags": []}
+  {
+    "jobId": "A5",
+    "jobName": "Java开发工程师",
+    "jd": "熟悉java等编程语言，熟悉SpringBoot、SpringCloud等后端框架"
+  },
+  {
+    "jobId": "G13",
+    "jobName": "网络运维",
+    "jd": "有工作经验。专科学历以上。"
+  }
 ]
 ```
 
 标准标签映射
 
 ```
-你是岗位技能标准标签映射助手。
+你是岗位标准标签映射助手。
 输入JSON对象：{dynamicJson}
 字段说明：
-- jobs：上一步成功处理的岗位结果，含 jobId、jobName、rawTags。每个原始标签均带类型和岗位原文依据。
-- standardTags：本次可用的已确认标签字典。id 为标准编码，name 为标准名称，type 为类型，aliases 为已确认别名数组。
+- items：待映射数组，每项含 jobId（招聘记录编码）、rawTag（原始标签）、evidence（该岗位的原文依据）
+- standardTags：本次可选的已确认标签字典，每项含 id（标准编码）、name（标准名称）、type（标签类型）、aliases（别名数组）
 
 任务规则：
-1. 按岗位、按原始标签逐项匹配。先核对类型与原文语境，再比较标准名和已确认别名。忽略不改变含义的大小写或空格差异；其他表述只有在能力、对象及要求的具体程度均等价，且唯一对应时才能匹配。
-2. 明确原文依据与唯一字典项同时成立，标“已映射”。例：框架语境下 SpringBoot 可匹配 Spring Boot；SpringCloud 即使与其同时出现，也不能映射到 Spring Boot。
-3. 字典未收录、新词、歧义或只能推断关联时，标“待复核”，写明疑点。不得编造标准编码、用上位概念兜底，或把同一缩写在不同岗位中的结论相互套用。待复核项经人工确认后方可进入正式分析。
+逐项判断原词在本岗位中的含义。原文明确支持且唯一对应字典中的标准标签时，标为“已映射”。同一缩写在不同岗位中要分别判断，例如视频制作要求中的 AE 可对应视频制作软件，客户沟通职责中的 AE 则缺少使用该软件的依据。新词、歧义或证据不足均标为“待复核”，经人工确认后才能用于正式分析。
 
 输出硬性要求：
-1. 只返回标准JSON数组，无解释、Markdown、注释或多余逗号。原样保留 jobId、jobName，追加 mappings；岗位和标签均与输入顺序、数量一致，空标签对应 []。
-2. mappings 每项保留原 rawTag、type、evidence，追加 status、standardId、standardName、reason。已映射时编码和名称成对取自同一字典项，reason 为 ""；待复核时两者均为 JSON null，reason 为具体原因。
+1. 只返回标准JSON数组，不要额外解释、markdown或注释；
+2. 按 items 顺序逐项保留 jobId、rawTag、evidence，追加 standardId、standardName 和 status；
+3. 已映射时，standardId 和 standardName 必须成对取自同一字典项，禁止自造编码或名称；
+4. 待复核时，standardId 和 standardName 均为 JSON null；同名原词也要保留各自的记录。
 ```
-
-下例直接使用上一节的三个岗位结果。standardTags 是演示字典；特意只收录一个 Spring 框架，以展示缺词时如何保留原始证据。
 
 dynamicJson：
 
 ```json
 {
-  "jobs": [
+  "items": [
     {
-      "jobId": "A5",
-      "jobName": "Java开发工程师",
-      "status": "抽取完成",
-      "rawTags": [
-        {
-          "rawTag": "java",
-          "type": "技能",
-          "evidence": "熟悉java等编程语言"
-        },
-        {
-          "rawTag": "SpringBoot",
-          "type": "工具",
-          "evidence": "熟悉SpringBoot、SpringCloud等后端框架"
-        },
-        {
-          "rawTag": "SpringCloud",
-          "type": "工具",
-          "evidence": "熟悉SpringBoot、SpringCloud等后端框架"
-        }
-      ]
+      "jobId": "E2",
+      "rawTag": "AE",
+      "evidence": "精通视频制作软件，熟练掌握AE、3DMAX等软件"
     },
     {
-      "jobId": "C5",
-      "jobName": "测试工程师（平台）",
-      "status": "抽取完成",
-      "rawTags": [
-        {
-          "rawTag": "参与产品需求的评审",
-          "type": "工程能力",
-          "evidence": "参与产品需求的评审"
-        }
-      ]
-    },
-    {
-      "jobId": "G13",
-      "jobName": "网络运维",
-      "status": "抽取完成，无结果",
-      "rawTags": []
+      "jobId": "B5",
+      "rawTag": "AE",
+      "evidence": "负责客户产品在所有新媒体上与用户的沟通和交流"
     }
   ],
   "standardTags": [
     {
-      "id": "S01",
-      "name": "Java",
-      "type": "技能",
-      "aliases": []
-    },
-    {
       "id": "T01",
-      "name": "Spring Boot",
+      "name": "Adobe After Effects",
       "type": "工具",
       "aliases": [
-        "SpringBoot"
-      ]
-    },
-    {
-      "id": "E01",
-      "name": "需求评审",
-      "type": "工程能力",
-      "aliases": [
-        "参与产品需求的评审"
+        "AE"
       ]
     }
   ]
 }
 ```
 
-预期输出：
-
-```json
-[
-  {"jobId": "A5", "jobName": "Java开发工程师", "mappings": [{"rawTag": "java", "type": "技能", "evidence": "熟悉java等编程语言", "status": "已映射", "standardId": "S01", "standardName": "Java", "reason": ""}, {"rawTag": "SpringBoot", "type": "工具", "evidence": "熟悉SpringBoot、SpringCloud等后端框架", "status": "已映射", "standardId": "T01", "standardName": "Spring Boot", "reason": ""}, {"rawTag": "SpringCloud", "type": "工具", "evidence": "熟悉SpringBoot、SpringCloud等后端框架", "status": "待复核", "standardId": null, "standardName": null, "reason": "字典无对应框架"}]},
-  {"jobId": "C5", "jobName": "测试工程师（平台）", "mappings": [{"rawTag": "参与产品需求的评审", "type": "工程能力", "evidence": "参与产品需求的评审", "status": "已映射", "standardId": "E01", "standardName": "需求评审", "reason": ""}]},
-  {"jobId": "G13", "jobName": "网络运维", "mappings": []}
-]
-```
-
 AI 协作岗位
 
 ```
-你是 AI 协同开发岗位识别助手。
+你是 AI 协作岗位识别助手。
 输入JSON数组：{dynamicJson}
 字段说明：
-- jobId、jobName：本条招聘记录的编码、岗位名称。
-- jd：获准用于 AI 处理的脱敏岗位职责和任职要求。
+- jobId：招聘记录编码
+- jobName：岗位名称
+- jd：获准用于分析的岗位职责和任职要求原文
 
 任务规则：
-1. 针对每条招聘记录，判断用人方是否明确要求或优先考虑由人员借助 AI 完成软件工程任务。正文须能同时回答“人借助 AI 做什么”和“用在哪项工作中”，例如借助 AI 澄清需求、生成代码、评审变更、设计测试或分析故障。符合则 aiCollabFlag = 1，status = “有协作要求”。
-2. 正文说明了具体工作，却未提到 AI 参与该工作，aiCollabFlag = 0，status = “未见协作要求”。企业属于软数智云、岗位开发 AI 产品、训练模型、使用普通自动化工具或与算法团队协作，均不能单独命中。明确排除使用 AI 的任务也不能作为正例。
-3. jd 缺失、仅列学历年限，或只说“熟悉 AI 工具”却没有工作任务时，aiCollabFlag = 0，status = “待核实”。此处 0 表示本次未识别到明确协作要求；待核实项应单列，不并入已判定的负例。
+判断岗位是否明确要求或优先考虑人员借助 AI 完成具体软件工程任务，如用 AI 辅助编码、评审代码或生成测试用例。符合则 aiCollabFlag = 1；职责清楚但未见协作要求则为 0。仅开发 AI 产品、训练模型或与算法团队合作，不能据此判为 1。正文缺失、只列学历年限或只说“熟悉 AI 工具”而无法判断用途时，标为“待核实”。
 
 输出硬性要求：
-1. 只返回标准JSON数组，无解释、Markdown、注释或多余逗号。每条输入按原序输出一次，原样保留 jobId、jobName，追加 aiCollabFlag、status、evidence。
-2. aiCollabFlag 只取数字 0 或 1。evidence 摘录能核对判断的最短连续原文，保留“优先”等限定词；没有相关片段时返回 ""。
+1. 只返回标准JSON数组，不要额外解释、markdown或注释；
+2. 按输入顺序逐条保留 jobId、jobName，追加 aiCollabFlag、status 和 evidence；
+3. aiCollabFlag 为数字 0 或 1。status 为“有协作要求”时取 1，“未见协作要求”或“待核实”时取 0；
+4. evidence 摘录支持判断的连续原文，保留“优先”等限定；无可核对片段时返回空字符串。
 ```
-
-本节采用需求书中软件工程专业“AI 协同开发方向”的口径。A25 和 G13 为样本原文节选；DEMO1 沿用 C 表第 5 行的岗位名，职责为合成正例。
 
 dynamicJson：
 
 ```json
 [
-  {"jobId": "A25", "jobName": "图像算法研究员", "jd": "从事医疗图像算法的研究开发工作"},
-  {"jobId": "DEMO1", "jobName": "测试工程师（平台）", "jd": "优先考虑能使用 AI 助手根据需求生成测试用例，并逐条复核预期结果的候选人。"},
-  {"jobId": "G13", "jobName": "网络运维", "jd": "有工作经验。专科学历以上。"}
-]
-```
-
-预期输出：
-
-```json
-[
-  {"jobId": "A25", "jobName": "图像算法研究员", "aiCollabFlag": 0, "status": "未见协作要求", "evidence": "从事医疗图像算法的研究开发工作"},
-  {"jobId": "DEMO1", "jobName": "测试工程师（平台）", "aiCollabFlag": 1, "status": "有协作要求", "evidence": "优先考虑能使用 AI 助手根据需求生成测试用例，并逐条复核预期结果的候选人。"},
-  {"jobId": "G13", "jobName": "网络运维", "aiCollabFlag": 0, "status": "待核实", "evidence": ""}
+  {
+    "jobId": "demo1",
+    "jobName": "测试工程师",
+    "jd": "能使用 AI 助手生成单元测试并复核断言者优先。"
+  },
+  {
+    "jobId": "A25",
+    "jobName": "图像算法研究员",
+    "jd": "从事医疗图像算法的研究开发工作"
+  },
+  {
+    "jobId": "G13",
+    "jobName": "网络运维",
+    "jd": "有工作经验。专科学历以上。"
+  }
 ]
 ```
