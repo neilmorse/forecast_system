@@ -29,6 +29,7 @@ import java.util.stream.Collectors;
 public class ImportBatchVisibility {
     private static final TypeReference<Map<String, String>> FIELDS =
             new TypeReference<Map<String, String>>() { };
+    private static final TypeReference<List<String>> MISSING_ANALYSIS_FIELDS = new TypeReference<List<String>>() { };
     private static final TypeReference<List<Issue>> ISSUES = new TypeReference<List<Issue>>() { };
     private final ImportBatchMapper batches;
     private final SourcePolicyMapper sourcePolicies;
@@ -47,11 +48,16 @@ public class ImportBatchVisibility {
 
     // Implements: [INV-01] [AC-18] [AC-24] [AC-25]. The caller checks the current role and scope.
     @Transactional(readOnly = true)
-    public Optional<BatchProjection> find(long scopeId, long batchId) {
-        Optional<BatchProjection> visible = batches.findBatch(scopeId, batchId).flatMap(batch -> project(batch, policies(scopeId)));
+    public Optional<BatchProjection> find(long scopeId, long batchId, String subject) {
+        Optional<BatchProjection> visible = batches.findBatch(scopeId, batchId).flatMap(batch -> project(batch, policies(scopeId), subject));
         // Implements: [AC-24] [AC-25] [ARCH-09].
         visible.ifPresent(batch -> ImportRequestLog.batch(batch.summary.batch.id, batch.rows.size()));
         return visible;
+    }
+
+    // Implements: [AC-24] [AC-25]. Superseded preview rows cannot grant access to the current mapping.
+    boolean canReadMapping(Batch batch, long actor, Map<Long, DisplayPolicy> policies) {
+        return project(batch, policies, Long.toString(actor)).isPresent();
     }
 
     Map<Long, DisplayPolicy> policies(long scopeId) {
@@ -62,7 +68,13 @@ public class ImportBatchVisibility {
         return bySource;
     }
 
-    Optional<BatchProjection> project(Batch batch, Map<Long, DisplayPolicy> policies) {
+    // Implements: [AC-24] [AC-25] [AC-31]. A superseded preview grants neither access nor row counts.
+    Optional<BatchProjection> project(Batch batch, Map<Long, DisplayPolicy> policies, String subject) {
+        if ("MAPPING_REQUIRED".equals(batch.status) || "PENDING_VALIDATION".equals(batch.status)) {
+            return Long.toString(batch.uploadedBy).equals(subject)
+                    ? Optional.of(new BatchProjection(batch, Collections.emptyList(), Collections.emptyList()))
+                    : Optional.empty();
+        }
         return project(batch, batches.findRows(batch.scopeId, batch.id), policies);
     }
 
@@ -90,7 +102,7 @@ public class ImportBatchVisibility {
         if (row.sourceId == null && row.sourceMissing) {
             List<Issue> issues = rowIssues(row);
             return issues.isEmpty() ? Optional.empty() : Optional.of(new RowProjection(row.rowNumber, null, null,
-                    Collections.emptyMap(), Collections.emptyList(), Collections.emptyList(), issues));
+                    Collections.emptyMap(), Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), issues));
         }
         if (policy == null) {
             return Optional.empty();
@@ -133,7 +145,14 @@ public class ImportBatchVisibility {
                 .filter(change -> sourcePolicy.canDisplayChange(change, policies))
                 .map(change -> new FieldChangeProjection(change, sourcePolicy.canDisplayBasis(change, policies)))
                 .collect(Collectors.toList());
-        return Optional.of(new RowProjection(row.rowNumber, action, publicationId, fields, sources, visibleChanges, issues));
+        // Implements: [AC-24] [AC-29]. SQL NULL identifies an unassessed row from before migration.
+        List<String> missing = Collections.emptyList();
+        if (row.missingAnalysisFields != null) {
+            Set<String> retained = sourcePolicy.retainFields(policy.sourceId, policy.retainFields);
+            missing = read(row.missingAnalysisFields, MISSING_ANALYSIS_FIELDS).stream()
+                    .filter(field -> allowed.contains(field) && retained.contains(field)).collect(Collectors.toList());
+        }
+        return Optional.of(new RowProjection(row.rowNumber, action, publicationId, fields, sources, visibleChanges, missing, issues));
     }
 
     List<Issue> rowIssues(Row row) {
@@ -176,6 +195,21 @@ public class ImportBatchVisibility {
         public final int warningRows;
         public final int errorRows;
 
+        public static BatchSummary awaitingMapping(Batch created) {
+            return new BatchSummary(created, Collections.emptyList());
+        }
+
+        public String getFileName() {
+            return SourcePolicy.approvedBasename(batch.fileName);
+        }
+
+        public LocalDateTime getProcessedAt() {
+            if (batch.completedAt != null) {
+                return batch.completedAt;
+            }
+            return batch.processedAt == null ? batch.createdAt : batch.processedAt;
+        }
+
         private BatchSummary(Batch batch, List<RowProjection> rows) {
             this.batch = batch;
             boolean rejected = "REJECTED".equals(batch.status);
@@ -198,17 +232,20 @@ public class ImportBatchVisibility {
         public final Map<String, String> fields;
         public final List<Map<String, String>> sources;
         public final List<FieldChangeProjection> changes;
+        public final List<String> missingAnalysisFields;
         public final List<Issue> warnings;
         public final List<Issue> issues;
 
         private RowProjection(int rowNumber, String action, Long publicationId, Map<String, String> fields,
-                              List<Map<String, String>> sources, List<FieldChangeProjection> changes, List<Issue> issues) {
+                              List<Map<String, String>> sources, List<FieldChangeProjection> changes,
+                              List<String> missingAnalysisFields, List<Issue> issues) {
             this.rowNumber = rowNumber;
             this.action = action;
             this.publicationId = publicationId;
             this.fields = fields;
             this.sources = sources;
             this.changes = changes;
+            this.missingAnalysisFields = missingAnalysisFields;
             this.warnings = issues.stream().filter(issue -> "WARNING".equals(issue.severity)).collect(Collectors.toList());
             this.issues = issues.stream().filter(issue -> !"WARNING".equals(issue.severity)).collect(Collectors.toList());
         }

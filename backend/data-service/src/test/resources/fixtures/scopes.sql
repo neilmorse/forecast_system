@@ -10,7 +10,7 @@ INSERT INTO source_channel (id, name) VALUES
     (204, '合成禁止新取得来源');
 
 SET @baseline_fields = JSON_ARRAY(
-    'companyName', 'jobTitle', 'publishedOn', 'headcount', 'region', 'education', 'experience',
+    'companyName', 'jobTitle', 'publishedOn', 'headcount', 'region', 'workCity', 'industryCategory', 'education', 'experience',
     'salary', 'descriptionExcerpt', 'skillRequirements', 'toolRequirements', 'engineeringCapabilities',
     'sourceChannel', 'obtainedAt', 'sourcePublicationNumber', 'originalUrl', 'provenance'
 );

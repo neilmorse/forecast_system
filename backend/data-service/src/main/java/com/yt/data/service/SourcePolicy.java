@@ -9,6 +9,7 @@ import com.yt.data.mapper.ImportBatchMapper.Row;
 import com.yt.data.mapper.ImportBatchMapper.FieldChange;
 import com.yt.data.mapper.SourcePolicyMapper.DisplayPolicy;
 import com.yt.data.mapper.SourcePolicyMapper.SourceUse;
+import com.yt.data.parse.ImportTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -29,9 +30,28 @@ public class SourcePolicy {
     private static final String SOURCE_CHANNEL = "sourceChannel";
     private static final String SKILL_LINE_PREFIX = "技能：";
     private static final Set<String> FIELD_CODES = new HashSet<>(Arrays.asList(
-            "companyName", "jobTitle", "publishedOn", "headcount", "region", "education", "experience",
+            "companyName", "jobTitle", "publishedOn", "headcount", "region", "workCity", "industryCategory", "education", "experience",
             "salary", DESCRIPTION_EXCERPT, "skillRequirements", "toolRequirements", "engineeringCapabilities",
             SOURCE_CHANNEL, "obtainedAt", "sourcePublicationNumber", "originalUrl", "provenance", "confirmationBasis"));
+
+    private static final Set<String> APPROVED_FILENAMES = new HashSet<>(Arrays.asList(
+            "standard.csv", "standard.xlsx", "aliases.csv", "aliases.xlsx"));
+    private static final Set<String> APPROVED_ALIASES = new HashSet<>(Arrays.asList(
+            "公司名称", "招聘职位", "授权来源", "实际取得时间", "逐行出处", "发布日期", "地点", "所属行业", "月薪范围",
+            "证券代码", "上市公司名称", "下属人数", "岗位编码"));
+
+    // Implements: [INV-01] [AC-24] [AC-25]. Synthetic batch metadata is allowlisted independently of cell values.
+    static String approvedBasename(String filename) {
+        if (filename == null) {
+            return null;
+        }
+        String basename = filename.substring(1 + Math.max(filename.lastIndexOf('/'), filename.lastIndexOf('\\')));
+        return APPROVED_FILENAMES.contains(basename) ? basename : null;
+    }
+
+    static String approvedSourceName(String name) {
+        return ImportTemplate.isStandardHeader(name) || APPROVED_ALIASES.contains(name) ? name : null;
+    }
 
     private final SourcePolicyMapper mapper;
     private final ObjectMapper json;
@@ -52,7 +72,7 @@ public class SourcePolicy {
         if (!sourceUse.canAcquire()) {
             throw new AccessDeniedException("来源用途不允许访问");
         }
-        Set<String> allowed = allowedFields(sourceUse.getSourceId(), sourceUse.getRetainFields(), "retain_fields");
+        Set<String> allowed = retainFields(sourceUse.getSourceId(), sourceUse.getRetainFields());
         Map<String, String> retained = project(fields, allowed);
         if (allowed.contains(SOURCE_CHANNEL)) {
             retained.put(SOURCE_CHANNEL, sourceChannel);
@@ -113,6 +133,10 @@ public class SourcePolicy {
         return fields;
     }
 
+    Set<String> retainFields(long sourceId, String configured) {
+        return allowedFields(sourceId, configured, "retain_fields");
+    }
+
     Set<String> displayFields(long sourceId, String configured) {
         return allowedFields(sourceId, configured, "display_fields");
     }
@@ -121,6 +145,11 @@ public class SourcePolicy {
     boolean canDisplayChange(FieldChange change, Map<Long, DisplayPolicy> policies) {
         return allowsField(policies.get(change.sourceId), change.field, false)
                 && (change.previousValue == null || allowsField(policies.get(change.previousSourceId), change.field, false));
+    }
+
+    // Implements: [INV-01] [AC-24] [AC-27]. Read existing samples using their own source and target field.
+    boolean canDisplaySample(DisplayPolicy policy, String field) {
+        return allowsField(policy, field, false) && allowsField(policy, field, true);
     }
 
     boolean canDisplayBasis(FieldChange change, Map<Long, DisplayPolicy> policies) {
@@ -132,6 +161,18 @@ public class SourcePolicy {
         return canDisplayChange(change, policies) && canDisplayBasis(change, policies)
                 && allowsField(policies.get(change.sourceId), "confirmationBasis", true)
                 && (change.previousValue == null || allowsField(policies.get(change.previousSourceId), "confirmationBasis", true));
+    }
+
+    // Implements: [AC-21] [AC-25] [AC-30]. An analyst needs a visible original link or provenance.
+    boolean canCheckEvidence(FieldChange change, Map<Long, DisplayPolicy> policies) {
+        return hasVisibleEvidence(policies.get(change.sourceId), change.hasUrl, change.hasProvenance)
+                && (change.previousValue == null || hasVisibleEvidence(policies.get(change.previousSourceId),
+                change.previousHasUrl, change.previousHasProvenance));
+    }
+
+    private boolean hasVisibleEvidence(DisplayPolicy policy, boolean hasUrl, boolean hasProvenance) {
+        return (hasUrl && allowsField(policy, "originalUrl", false))
+                || (hasProvenance && allowsField(policy, "provenance", false));
     }
 
     private boolean allowsField(DisplayPolicy policy, String field, boolean retention) {

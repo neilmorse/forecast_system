@@ -1,5 +1,8 @@
 package com.yt.data.parse;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -45,7 +48,7 @@ class UploadRetentionTest {
                 + "2026-11-26T09:30:00+08:00,https://recruitment.example.test/upload,合成出处,,,,,,,\"技能：统计分析\n联系："
                 + marker + "\",3,统计分析,,\n";
         assertThat(chain.upload("valid.csv", sample.getBytes(StandardCharsets.UTF_8)).json(201).required("status").textValue())
-                .isEqualTo("READY");
+                .isEqualTo("MAPPING_REQUIRED");
         awaitEmptyTemporaries();
         chain.assertNoRetainedUpload(marker);
     }
@@ -90,6 +93,34 @@ class UploadRetentionTest {
         assertThat(chain.data().queryForObject("SELECT COUNT(*) FROM import_batch WHERE scope_id=?", Integer.class, chain.scope())).isZero();
         assertThat(chain.compose("exec", "-T", "nginx", "cat", "/proc/mounts")).containsPattern(
                 "(?m)^tmpfs /run/upload-body tmpfs .*size=");
+    }
+
+    // Implements: [AC-24] [AC-27] [AC-30]. Failed transfers leave the saved mapping and its revision intact.
+    @ParameterizedTest(name = "AC-24 {0} 超限或中断重传释放暂存，保留本批映射")
+    @ValueSource(strings = {"xlsx", "csv"})
+    void cleansUpFailedPreviewTransfers(String extension) throws Exception {
+        String filename = "privacy." + extension;
+        byte[] file = Files.readAllBytes(Paths.get("..", "..", "tests", "fixtures", "imports", filename));
+        JsonNode created = chain.upload(filename, file).json(201);
+        String path = chain.batches() + "/" + created.required("id").textValue();
+        JsonNode mapping = chain.request("GET", path + "/mapping", null).json(200);
+        JsonNode saved = chain.request("PUT", path + "/mapping", UploadChainTestSupport.selections(mapping)).json(200);
+        String revision = saved.required("revision").textValue();
+        byte[] large = new byte[1024 * 1024 + 1];
+        byte[] contact = marker.getBytes(StandardCharsets.US_ASCII);
+        System.arraycopy(contact, 0, large, 0, contact.length);
+        assertThat(chain.preview(path, revision, filename, large).json(413).required("code").textValue()).isEqualTo("PAYLOAD_TOO_LARGE");
+        try (SSLSocket socket = chain.startUpload(path + "/preview?revision=" + revision, 512 * 1024, false)) {
+            OutputStream request = socket.getOutputStream();
+            request.write(UploadChainTestSupport.partStart(filename));
+            request.write(large, 0, 256 * 1024);
+            request.flush();
+            awaitServletFile();
+        }
+        awaitEmptyTemporaries();
+        chain.assertNoRetainedUpload(marker);
+        assertThat(chain.request("GET", path + "/mapping", null).json(200)).isEqualTo(saved);
+        assertThat(chain.data().queryForObject("SELECT COUNT(*) FROM import_row WHERE scope_id=?", Integer.class, chain.scope())).isZero();
     }
 
     private void awaitServletFile() throws Exception {

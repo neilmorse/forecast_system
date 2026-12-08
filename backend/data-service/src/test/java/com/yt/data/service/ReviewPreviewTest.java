@@ -3,6 +3,7 @@ package com.yt.data.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.yt.data.mapper.ColumnMappingMapper;
 import com.yt.data.mapper.ImportBatchMapper;
 import com.yt.data.mapper.ImportBatchMapper.Batch;
 import com.yt.data.mapper.ImportBatchMapper.Row;
@@ -61,6 +62,7 @@ import static org.mockito.Mockito.mock;
 class ReviewPreviewTest {
     private static final LocalDateTime TIME = LocalDateTime.of(2026, 11, 26, 1, 30);
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private ColumnMappingMapper mappings;
     @Autowired private ImportBatchMapper batches;
     @Autowired private PublicationMapper publications;
     @Autowired private PublicationIdentityMapper identities;
@@ -93,7 +95,8 @@ class ReviewPreviewTest {
         ReviewPreview review = new ReviewPreview(identities, publications, publicationQueries, sourcePolicy);
         previews = new ImportPreviewService(authorization, scopes, sourcePolicy, batches,
                 review, successful, transactions, json,
-                new CsvImportParser(), new ExcelImportParser(), new ImportRowValidator(), new UploadLimits("1MB", "16MB", 10000, 4));
+                new CsvImportParser(), new ExcelImportParser(), new ImportRowValidator(), new UploadLimits("1MB", "16MB", 10000, 4),
+                mappings, visibility);
         submissions = new ImportSubmitService(authorization, scopes, sourcePolicy, batches, publications,
                 identities, transactions, visibility, successful, review, json);
     }
@@ -276,12 +279,12 @@ class ReviewPreviewTest {
         ((ObjectNode) fixture.required("rows").required("firstNewEvidence")).put("sourceChannel", "合成招聘公告乙");
         addCase("matched", "firstNewEvidence");
         Batch preview = preview("matched", "upload", Format.CSV);
-        assertThat(visibility.find(scopeId, preview.id)).get().extracting(result -> result.rows.get(0).publicationId)
+        assertThat(visibility.find(scopeId, preview.id, jwt.getSubject())).get().extracting(result -> result.rows.get(0).publicationId)
                 .isEqualTo(existing.publicationId);
 
         jdbc.update("UPDATE scope_source_policy SET display_fields=JSON_ARRAY() WHERE scope_id=? AND source_id=201", scopeId);
 
-        assertThat(visibility.find(scopeId, preview.id)).get().extracting(result -> result.rows.get(0))
+        assertThat(visibility.find(scopeId, preview.id, jwt.getSubject())).get().extracting(result -> result.rows.get(0))
                 .satisfies(row -> {
                     assertThat(row.publicationId).isNull();
                     assertThat(row.action).isNull();

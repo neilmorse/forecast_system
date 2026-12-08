@@ -28,6 +28,7 @@ public final class ImportDatabaseSnapshot {
         snapshot.put("publication_identifier", select(data, scope, "publication_identifier", "kind, identifier_digest"));
         snapshot.put("publication_field_source", select(data, scope, "publication_field_source", "publication_id, field_code"));
         snapshot.put("import_field_change", select(data, scope, "import_field_change", "batch_id, `row_number`, field_code"));
+        snapshot.put("import_column_mapping", select(data, scope, "import_column_mapping", "batch_id, source_index"));
         snapshot.put("import_row", select(data, scope, "import_row", "batch_id, `row_number`"));
         snapshot.put("successful_import", select(data, scope, "successful_import", "file_digest"));
         snapshot.put("import_batch", select(data, scope, "import_batch", "id"));

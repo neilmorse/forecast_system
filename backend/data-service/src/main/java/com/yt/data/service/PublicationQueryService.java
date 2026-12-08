@@ -117,6 +117,8 @@ public class PublicationQueryService {
         fields.put("publishedOn", p.publishedOn == null ? null : p.publishedOn.toString());
         fields.put("headcount", p.headcount);
         fields.put("region", p.region);
+        fields.put("workCity", p.workCity);
+        fields.put("industryCategory", p.industryCategory);
         fields.put("education", p.education);
         fields.put("experience", p.experience);
         fields.put("salary", p.salary);

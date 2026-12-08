@@ -28,7 +28,7 @@ class PreviewConflictControllerTest extends ReviewImportApiTestSupport {
     @DisplayName("AC-23 预览后发布变化返回 409，整批退回结果可查询")
     void returnsAStalePreviewConflictAfterPersistingTheRejection() throws Exception {
         seed("first");
-        String id = upload(uploadFile("firstNewEvidence", "missingIdentifiers"), status().isCreated()).required("id").textValue();
+        String id = historicalPreview("firstNewEvidence", "missingIdentifiers");
         JsonNode change = confirmHeadcountChange();
         assertThat(submit(change.required("id").textValue(), change.required("revision").textValue(), status().isOk())
                 .required("status").textValue()).isEqualTo("COMMITTED");
@@ -85,7 +85,7 @@ class PreviewConflictControllerTest extends ReviewImportApiTestSupport {
     }
 
     private JsonNode confirmHeadcountChange() throws Exception {
-        String id = upload(uploadFile("headcountChange"), status().isCreated()).required("id").textValue();
+        String id = historicalPreview("headcountChange");
         JsonNode request = contract("confirmations.json").required("partialRequest");
         JsonNode ready = replace(id, request.toString(), status().isOk());
         assertThat(ready.required("status").textValue()).isEqualTo("READY");

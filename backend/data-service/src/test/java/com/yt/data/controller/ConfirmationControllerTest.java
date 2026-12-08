@@ -27,7 +27,7 @@ class ConfirmationControllerTest extends ReviewImportApiTestSupport {
     void createsAPreviewWithTwoDifferences() throws Exception {
         seed("first");
         ((ObjectNode) reviewFixture.required("rows").required("headcountChange")).put("education", "研究生");
-        review = upload(uploadFile("headcountChange"), status().isCreated()).required("id").textValue();
+        review = historicalPreview("headcountChange");
         examples = contract("confirmations.json");
     }
 

@@ -77,7 +77,7 @@ class UploadLimitsTest {
 
     @AfterEach
     void removesScope() {
-        for (String table : new String[]{"import_field_change", "import_row", "import_batch", "scope_source_policy", "scope_control"}) {
+        for (String table : new String[]{"import_column_mapping", "import_field_change", "import_row", "import_batch", "scope_source_policy", "scope_control"}) {
             data.update("DELETE FROM " + table + " WHERE scope_id=?", scope);
         }
     }
@@ -139,7 +139,7 @@ class UploadLimitsTest {
 
     // Verifies: [AC-18] [AC-24] [INV-07].
     @Test
-    @DisplayName("AC-18/24 并发解析超限时拒绝后到的上传，释放后可以再次预览")
+    @DisplayName("AC-18/24 并发解析超限时拒绝后到的上传，释放后可以再次上传")
     void limitsConcurrentParsingAndReleasesTheSlot() throws Exception {
         byte[] csv = valid("csv");
         CountDownLatch reading = new CountDownLatch(1);
@@ -160,7 +160,7 @@ class UploadLimitsTest {
         Jwt session = Jwt.withTokenValue("synthetic-upload").header("alg", "RS256").subject("10101").build();
         ExecutorService executor = Executors.newSingleThreadExecutor();
         try {
-            Future<?> first = executor.submit(() -> previews.preview(session, scope, "first.csv", gated));
+            Future<?> first = executor.submit(() -> previews.upload(session, scope, "first.csv", gated));
             await(reading);
             assertLimited(file("second.csv", csv));
             release.countDown();
@@ -174,11 +174,11 @@ class UploadLimitsTest {
     }
 
     // Verifies: [AC-18] [AC-24] [INV-07].
-    @ParameterizedTest(name = "AC-18/24 合规的 {0} 文件可预览")
+    @ParameterizedTest(name = "AC-18/24 合规的 {0} 文件建立待确认映射批次")
     @ValueSource(strings = {"csv", "xlsx"})
     void acceptsValidFilesWithinTheCaps(String format) throws Exception {
         upload(file("valid." + format, valid(format))).andExpect(status().isCreated())
-                .andExpect(jsonPath("$.status").value("READY"));
+                .andExpect(jsonPath("$.status").value("MAPPING_REQUIRED"));
         assertThat(count("recruitment_publication")).isZero();
     }
 

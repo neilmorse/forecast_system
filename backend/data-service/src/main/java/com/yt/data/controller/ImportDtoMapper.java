@@ -6,6 +6,8 @@ import com.yt.data.service.ImportBatchVisibility.ConfirmationProjection;
 import com.yt.data.service.ImportBatchVisibility.FieldChangeProjection;
 import com.yt.data.service.ImportBatchVisibility.Issue;
 import com.yt.data.service.ImportBatchVisibility.RowProjection;
+import com.yt.data.service.MappingService.BatchMapping;
+import com.yt.data.service.MappingService.Column;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.ReportingPolicy;
@@ -27,6 +29,20 @@ public interface ImportDtoMapper {
     @Mapping(target = "counts", source = ".")
     BatchView toBatch(BatchSummary summary);
 
+    MappingView toMapping(BatchMapping mapping);
+
+    final class MappingView {
+        public final String batchId;
+        public final String revision;
+        public final List<Column> columns;
+
+        public MappingView(String batchId, String revision, List<Column> columns) {
+            this.batchId = batchId;
+            this.revision = revision;
+            this.columns = columns;
+        }
+    }
+
     CountsView toCounts(BatchSummary summary);
 
     RowView toRow(RowProjection projection);
@@ -35,6 +51,7 @@ public interface ImportDtoMapper {
 
     ConfirmationView toConfirmation(ConfirmationProjection confirmation);
 
+    @Mapping(target = "sourceIndex", ignore = true)
     IssueView toIssue(Issue issue);
 
     ErrorResponse toError(String code, String message, String requestId, String batchId, List<Issue> issues);
@@ -48,16 +65,20 @@ public interface ImportDtoMapper {
         public final String scopeId;
         public final String status;
         public final String revision;
+        public final String fileName;
+        public final String processedAt;
         public final String createdAt;
         public final String completedAt;
         public final CountsView counts;
 
-        public BatchView(String id, String scopeId, String status, String revision, String createdAt, String completedAt,
-                         CountsView counts) {
+        public BatchView(String id, String scopeId, String status, String revision, String fileName, String processedAt,
+                         String createdAt, String completedAt, CountsView counts) {
             this.id = id;
             this.scopeId = scopeId;
             this.status = status;
             this.revision = revision;
+            this.fileName = fileName;
+            this.processedAt = processedAt;
             this.createdAt = createdAt;
             this.completedAt = completedAt;
             this.counts = counts;
@@ -84,12 +105,14 @@ public interface ImportDtoMapper {
     final class IssueView {
         public final String code;
         public final Integer rowNumber;
+        public final Integer sourceIndex;
         public final String field;
         public final String message;
 
-        public IssueView(String code, Integer rowNumber, String field, String message) {
+        public IssueView(String code, Integer rowNumber, Integer sourceIndex, String field, String message) {
             this.code = code;
             this.rowNumber = rowNumber;
+            this.sourceIndex = sourceIndex;
             this.field = field;
             this.message = message;
         }
@@ -102,18 +125,20 @@ public interface ImportDtoMapper {
         public final Map<String, String> fields;
         public final List<Map<String, String>> sources;
         public final List<FieldChangeView> changes;
+        public final List<String> missingAnalysisFields;
         public final List<IssueView> warnings;
         public final List<IssueView> issues;
 
         public RowView(int rowNumber, String action, String publicationId, Map<String, String> fields,
-                       List<Map<String, String>> sources, List<FieldChangeView> changes, List<IssueView> warnings,
-                       List<IssueView> issues) {
+                       List<Map<String, String>> sources, List<FieldChangeView> changes, List<String> missingAnalysisFields,
+                       List<IssueView> warnings, List<IssueView> issues) {
             this.rowNumber = rowNumber;
             this.action = action;
             this.publicationId = publicationId;
             this.fields = fields;
             this.sources = sources;
             this.changes = changes;
+            this.missingAnalysisFields = missingAnalysisFields;
             this.warnings = warnings;
             this.issues = issues;
         }

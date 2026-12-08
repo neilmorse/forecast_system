@@ -62,8 +62,12 @@ abstract class ReviewImportApiTestSupport extends ImportApiTestSupport {
                 .andExpect(status().isOk()).andReturn());
     }
 
+    String historicalPreview(String... rows) throws Exception {
+        return Long.toString(historicalPreview(uploadFile(rows)));
+    }
+
     String seed(String... rows) throws Exception {
-        String batch = upload(uploadFile(rows), status().isCreated()).required("id").textValue();
+        String batch = historicalPreview(rows);
         submit(batch, "1", status().isOk());
         return batch;
     }

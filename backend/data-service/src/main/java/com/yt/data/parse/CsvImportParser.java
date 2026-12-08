@@ -1,5 +1,7 @@
 package com.yt.data.parse;
 
+import com.yt.data.service.ColumnSelection;
+
 import org.apache.commons.csv.CSVException;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
@@ -20,6 +22,7 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 @Component
 public final class CsvImportParser {
@@ -31,6 +34,22 @@ public final class CsvImportParser {
     }
 
     public List<ImportRow> parse(InputStream input, int maxDataRows) throws IOException {
+        return read(input, maxDataRows, ImportTemplate::fieldsByColumn);
+    }
+
+    // Implements: [REQ-02] [AC-27]. Supply column selections for the source headers in file order.
+    public List<ImportRow> parse(InputStream input, int maxDataRows,
+                                 Function<List<String>, Map<Integer, String>> selectColumns) throws IOException {
+        return read(input, maxDataRows, headers -> ImportTemplate.selectedFields(headers, selectColumns.apply(headers)));
+    }
+
+    // Implements: [REQ-02] [AC-27]. Read using the identity basis supplied for each source position.
+    public List<ImportRow> parse(InputStream input, int maxDataRows, List<ColumnSelection> choices) throws IOException {
+        return read(input, maxDataRows, headers -> ColumnSelection.selectedFields(headers, choices));
+    }
+
+    private List<ImportRow> read(InputStream input, int maxDataRows,
+                                 Function<List<String>, Map<Integer, String>> selectColumns) throws IOException {
         int rowNumber = 1;
         try (Reader reader = new InputStreamReader(BOMInputStream.builder()
                 .setInputStream(CloseShieldInputStream.wrap(input)).get(), StandardCharsets.UTF_8.newDecoder());
@@ -39,15 +58,12 @@ public final class CsvImportParser {
             if (!records.hasNext()) {
                 throw new ImportTemplateException(rowNumber, "第 1 行缺少表头");
             }
-            Map<Integer, String> fieldsByColumn = ImportTemplate.fieldsByColumn(records.next().toList());
+            Map<Integer, String> fieldsByColumn = selectColumns.apply(records.next().toList());
             List<ImportRow> rows = new ArrayList<>();
             rowNumber++;
             while (records.hasNext()) {
                 UploadLimits.checkRow(rowNumber, maxDataRows);
-                Map<String, String> fields = readFields(records.next(), fieldsByColumn, rowNumber);
-                if (!fields.isEmpty()) {
-                    rows.add(new ImportRow(rowNumber, fields));
-                }
+                readRow(records.next(), fieldsByColumn, rowNumber, rows);
                 rowNumber++;
             }
             return rows;
@@ -63,19 +79,25 @@ public final class CsvImportParser {
         }
     }
 
-    private static Map<String, String> readFields(CSVRecord record, Map<Integer, String> fieldsByColumn, int rowNumber) {
+    private static void readRow(CSVRecord record, Map<Integer, String> fieldsByColumn, int rowNumber, List<ImportRow> rows) {
         Map<String, String> fields = new LinkedHashMap<>();
-        for (int column = 0; column < record.size(); column++) {
-            String value = record.get(column);
+        boolean hasData = false;
+        for (int sourceIndex = 1; sourceIndex <= record.size(); sourceIndex++) {
+            String value = record.get(sourceIndex - 1);
             if (value.trim().isEmpty()) {
                 continue;
             }
-            String field = fieldsByColumn.get(column);
-            if (field == null) {
-                throw new ImportTemplateException(rowNumber, "第 " + (column + 1) + " 列有数据但缺少表头");
+            String field = fieldsByColumn.get(sourceIndex);
+            if (!fieldsByColumn.containsKey(sourceIndex)) {
+                throw new ImportTemplateException(rowNumber, "第 " + sourceIndex + " 列有数据但缺少表头");
             }
-            fields.put(field, value);
+            hasData = true;
+            if (field != null) {
+                fields.put(field, value);
+            }
         }
-        return fields;
+        if (hasData) {
+            rows.add(new ImportRow(rowNumber, fields));
+        }
     }
 }

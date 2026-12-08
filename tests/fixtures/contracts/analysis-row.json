@@ -1,0 +1,11 @@
+{
+  "rowNumber": 2,
+  "action": "INSERT",
+  "publicationId": null,
+  "fields": {"companyName": "合成企业甲", "jobTitle": "采购员", "headcount": null, "publishedOn": null},
+  "sources": [{"sourceChannel": "合成招聘公告甲", "obtainedAt": "2026-11-26T01:02:00Z", "sourcePublicationNumber": "A-01", "provenance": "合成交付第 2 行"}],
+  "changes": [],
+  "missingAnalysisFields": ["workCity", "industryCategory", "skillRequirements", "publishedOn"],
+  "warnings": [],
+  "issues": []
+}

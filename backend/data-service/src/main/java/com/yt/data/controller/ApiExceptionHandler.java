@@ -1,6 +1,9 @@
 package com.yt.data.controller;
 
 import com.yt.data.controller.ImportDtoMapper.ErrorResponse;
+import com.yt.data.controller.ImportDtoMapper.IssueView;
+import com.yt.data.service.ColumnSelection.DuplicateTargetMapping;
+import com.yt.data.service.ImportRowValidator.MissingRequiredMapping;
 import com.yt.data.service.ImportBatchVisibility.BatchProjection;
 import com.yt.data.service.ImportBatchVisibility.Issue;
 import com.yt.data.web.RequestId;
@@ -28,6 +31,8 @@ import java.util.stream.Collectors;
 import static com.yt.data.service.ImportQueryService.MAX_PAGE_SIZE;
 import static com.yt.data.service.ImportSubmitService.BATCH_REVISION_CONFLICT;
 import static com.yt.data.service.ImportSubmitService.PREVIEW_STALE;
+import static com.yt.data.service.ImportSubmitService.PREVIEW_REQUIRED;
+import static com.yt.data.service.ImportPreviewService.FILE_MISMATCH;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -47,7 +52,8 @@ public class ApiExceptionHandler {
                 return batch.issues;
             }
             return batch.rows.stream().flatMap(row -> row.issues.stream())
-                    .filter(issue -> "UNCONFIRMED_UPDATE".equals(issue.code) || "DUPLICATE_CONTENT_CONFLICT".equals(issue.code))
+                    .filter(issue -> rejected.includeRowErrors || "UNCONFIRMED_UPDATE".equals(issue.code)
+                            || "DUPLICATE_CONTENT_CONFLICT".equals(issue.code))
                     .limit(MAX_PAGE_SIZE).collect(Collectors.toList());
         }).orElse(Collections.emptyList());
         return ResponseEntity.unprocessableEntity().body(dto.toError(HttpStatus.UNPROCESSABLE_ENTITY.name(),
@@ -60,17 +66,45 @@ public class ApiExceptionHandler {
         return conflict(failure.code, Long.toString(failure.visible.summary.batch.id));
     }
 
+    // Implements: [REQ-02] [AC-27]. Only validated target codes and positions leave the service.
+    @ExceptionHandler(MappingConflict.class)
+    ResponseEntity<ErrorResponse> mappingConflict(MappingConflict failure) {
+        DuplicateTargetMapping duplicate = failure.duplicate;
+        List<IssueView> issues = duplicate.issues.stream().map(issue -> new IssueView(duplicate.code, null,
+                issue.sourceIndex, issue.field, "第 " + issue.sourceIndex + " 列的目标字段重复")).collect(Collectors.toList());
+        return ResponseEntity.unprocessableEntity().body(new ErrorResponse(duplicate.code, duplicate.getMessage(),
+                requestId(), Long.toString(failure.batchId), issues));
+    }
+
+    // Implements: [AC-28]. A missing target applies to the batch, including either provenance alternative.
+    @ExceptionHandler(MissingMapping.class)
+    ResponseEntity<ErrorResponse> missingMapping(MissingMapping error) {
+        List<IssueView> issues = error.missing.issues.stream().flatMap(issue -> issue.getFields().stream()
+                .map(field -> new IssueView(issue.getCode(), null, null, field, issue.getMessage())))
+                .collect(Collectors.toList());
+        return ResponseEntity.unprocessableEntity().body(new ErrorResponse("MISSING_REQUIRED_MAPPING",
+                error.missing.getMessage(), requestId(), Long.toString(error.batchId), issues));
+    }
+
     @ExceptionHandler(ResponseStatusException.class)
     ResponseEntity<ErrorResponse> responseStatus(ResponseStatusException failure) {
         HttpStatus status = failure.getStatus();
-        if (status == HttpStatus.CONFLICT && BATCH_REVISION_CONFLICT.equals(failure.getReason())) {
-            return conflict(BATCH_REVISION_CONFLICT, null);
+        String code = failure.getReason();
+        if (status == HttpStatus.CONFLICT && (BATCH_REVISION_CONFLICT.equals(code)
+                || PREVIEW_REQUIRED.equals(code) || FILE_MISMATCH.equals(code))) {
+            return conflict(code, null);
         }
         return error(status);
     }
 
     private ResponseEntity<ErrorResponse> conflict(String code, String batchId) {
-        String message = PREVIEW_STALE.equals(code) ? "预览已过期，请重新预览并核对" : "批次修订号已变化，请刷新后重试";
+        String message;
+        switch (code) {
+            case FILE_MISMATCH: message = "文件摘要不符，请重选原文件"; break;
+            case PREVIEW_REQUIRED: message = "请先保存映射并生成预览"; break;
+            case PREVIEW_STALE: message = "预览已过期，请重新预览并核对"; break;
+            default: message = "批次修订号已变化，请刷新后重试";
+        }
         return ResponseEntity.status(HttpStatus.CONFLICT).body(dto.toError(code, message, requestId(), batchId,
                 Collections.emptyList()));
     }
@@ -115,11 +149,40 @@ public class ApiExceptionHandler {
         return RequestId.current();
     }
 
+    static final class MissingMapping extends RuntimeException {
+        private final long batchId;
+        private final MissingRequiredMapping missing;
+
+        MissingMapping(long batchId, MissingRequiredMapping missing) {
+            super(missing);
+            this.batchId = batchId;
+            this.missing = missing;
+        }
+    }
+
+    static final class MappingConflict extends RuntimeException {
+        private final long batchId;
+        private final DuplicateTargetMapping duplicate;
+
+        MappingConflict(long batchId, DuplicateTargetMapping duplicate) {
+            super(duplicate);
+            this.batchId = batchId;
+            this.duplicate = duplicate;
+        }
+    }
+
     static final class ImportRejected extends RuntimeException {
         private final Optional<BatchProjection> visible;
 
+        private final boolean includeRowErrors;
+
         ImportRejected(Optional<BatchProjection> visible) {
+            this(visible, false);
+        }
+
+        ImportRejected(Optional<BatchProjection> visible, boolean includeRowErrors) {
             this.visible = visible;
+            this.includeRowErrors = includeRowErrors;
         }
     }
 

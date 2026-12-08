@@ -9,15 +9,15 @@ import java.util.Objects;
 
 final class PublicationChanges {
     private static final List<String> BUSINESS_FIELDS = Arrays.asList("companyName", "jobTitle", "publishedOn",
-            "headcount", "region", "education", "experience", "salary", "descriptionExcerpt", "skillRequirements",
-            "toolRequirements", "engineeringCapabilities");
+            "headcount", "region", "workCity", "industryCategory", "education", "experience", "salary",
+            "descriptionExcerpt", "skillRequirements", "toolRequirements", "engineeringCapabilities");
     final List<Change> changes;
 
     private PublicationChanges(List<Change> changes) {
         this.changes = Collections.unmodifiableList(changes);
     }
 
-    // Implements: [AC-19] [AC-21] [AC-22] [INV-07]. Callers pass the incoming retention projection.
+    // Implements: [AC-19] [AC-21] [AC-22] [AC-29] [INV-07]. Callers pass the incoming retention projection.
     static PublicationChanges compare(Map<String, String> current, Map<String, String> proposed) {
         List<Change> changes = new ArrayList<>();
         for (String field : BUSINESS_FIELDS) {

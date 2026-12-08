@@ -1,6 +1,7 @@
 package com.yt.data.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.yt.data.mapper.ImportBatchMapper.Batch;
 import com.yt.data.mapper.ImportDatabaseSnapshot;
 import com.yt.data.mapper.PublicationIdentityMapper;
@@ -82,18 +83,24 @@ class ImportTransactionRollbackTest extends ReviewServiceTestSupport {
 
             Batch seeded = submit(actor, preview(actor, "first"));
             long existing = batches.findRows(scope, seeded.id).get(0).publicationId;
+            // Implements: [AC-24]. The same transaction carries approved skills and a restricted contact line.
+            String contact = "privacy-contact-ac24@example.test";
+            ((ObjectNode) fixture.required("rows").required("educationMissing"))
+                    .put("jobDescription", "技能：合成隐私核验技能\n联系：" + contact);
             Batch pending = preview(actor, "headcountChange", "educationMissing");
             Batch ready = confirmations.replace(actor, scope, pending.id, pending.revision,
                     Collections.singletonList(new Confirmation(2, "headcount", "核对人数勘误")));
             assertThat(ready.status).isEqualTo("READY");
             Map<String, List<Map<String, Object>>> before = ImportDatabaseSnapshot.capture(jdbc, scope);
 
+            assertThat(before.toString()).contains("合成隐私核验技能").doesNotContain(contact);
             failAfterWrites(fault, actor, ready);
 
             assertThat(ImportDatabaseSnapshot.capture(jdbc, scope)).usingRecursiveComparison().isEqualTo(before);
             assertThat(authorizationSnapshot(users, actorId)).isEqualTo(userBefore);
             assertThat(submit(actor, ready).status).isEqualTo("COMMITTED");
             Map<String, List<Map<String, Object>>> committed = ImportDatabaseSnapshot.capture(jdbc, scope);
+            assertThat(committed.toString()).contains("合成隐私核验技能").doesNotContain(contact);
             assertThat(submit(actor, ready).id).isEqualTo(ready.id);
             assertThat(ImportDatabaseSnapshot.capture(jdbc, scope)).usingRecursiveComparison().isEqualTo(committed);
             assertThat(authorizationSnapshot(users, actorId)).isEqualTo(userBefore);

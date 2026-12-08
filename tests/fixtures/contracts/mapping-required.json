@@ -1,0 +1,11 @@
+{
+  "id": "42",
+  "scopeId": "101",
+  "status": "MAPPING_REQUIRED",
+  "revision": "1",
+  "fileName": "standard.csv",
+  "processedAt": "2026-11-26T01:30:00Z",
+  "createdAt": "2026-11-26T01:30:00Z",
+  "completedAt": null,
+  "counts": {"insert": 0, "update": 0, "skip": 0, "warningRows": 0, "errorRows": 0}
+}

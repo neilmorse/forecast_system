@@ -2,7 +2,10 @@ package com.yt.data.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.yt.data.config.ImportRequestLog;
+import com.yt.data.mapper.ColumnMappingMapper;
+import com.yt.data.mapper.ColumnMappingMapper.StoredColumn;
 import com.yt.data.mapper.ImportBatchMapper;
 import com.yt.data.mapper.ImportBatchMapper.Batch;
 import com.yt.data.mapper.ImportBatchMapper.FieldChange;
@@ -12,6 +15,8 @@ import com.yt.data.mapper.SourcePolicyMapper.SourceUse;
 import com.yt.data.parse.CsvImportParser;
 import com.yt.data.parse.ExcelImportParser;
 import com.yt.data.parse.ImportRow;
+import com.yt.data.parse.ImportTemplate;
+import com.yt.data.parse.ImportTemplate.ColumnMapping;
 import com.yt.data.parse.ImportTemplateException;
 import com.yt.data.parse.UploadLimits;
 import com.yt.data.security.AuthorizationClient;
@@ -35,6 +40,12 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Objects;
+import java.util.stream.Collectors;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -47,6 +58,9 @@ import static com.yt.data.security.AuthorizationClient.Action.UPLOAD;
 
 @Service
 public class ImportPreviewService {
+    public static final String FILE_MISMATCH = "FILE_MISMATCH";
+    private final ColumnMappingMapper mappings;
+    private final ImportBatchVisibility visibility;
     private final AuthorizationClient authorization;
     private final SourcePolicyMapper scopes;
     private final SourcePolicy sourcePolicy;
@@ -64,7 +78,9 @@ public class ImportPreviewService {
                                 ImportBatchMapper batches, ReviewPreview review, SuccessfulImports successful,
                                 PlatformTransactionManager transactions, ObjectMapper json,
                                 CsvImportParser csv, ExcelImportParser excel, ImportRowValidator validator,
-                                UploadLimits uploadLimits) {
+                                UploadLimits uploadLimits, ColumnMappingMapper mappings, ImportBatchVisibility visibility) {
+        this.mappings = mappings;
+        this.visibility = visibility;
         this.authorization = authorization;
         this.scopes = scopes;
         this.sourcePolicy = sourcePolicy;
@@ -83,36 +99,205 @@ public class ImportPreviewService {
     public ImportBatchResult preview(Jwt jwt, long scopeId, String filename, InputStream input) throws IOException {
         long userId = userId(jwt);
         authorization.check(jwt, Long.toString(scopeId), UPLOAD);
+        ParsedUpload parsed = parseUpload(filename, input, false);
+        return savePreview(jwt, scopeId, userId, parsed.digest, parsed.rows, parsed.fileIssues());
+    }
+
+    // Implements: [REQ-01] [REQ-02] [AC-19] [AC-24] [AC-25] [AC-27]
+    public ImportBatchResult upload(Jwt jwt, long scopeId, String filename, InputStream input) throws IOException {
+        long actor = userId(jwt);
+        authorization.check(jwt, Long.toString(scopeId), UPLOAD);
+        ParsedUpload parsed = parseUpload(filename, input, true);
+        return transaction.execute(status -> {
+            lockScope(scopes, scopeId);
+            authorization.check(jwt, Long.toString(scopeId), UPLOAD);
+            Optional<ImportBatchResult> original = successful.find(scopeId, parsed.digest);
+            if (original.isPresent()) {
+                return original.get();
+            }
+            Batch batch = new Batch();
+            batch.scopeId = scopeId;
+            batch.uploadedBy = actor;
+            batch.fileDigest = parsed.digest;
+            batch.fileName = SourcePolicy.approvedBasename(filename);
+            batch.status = parsed.issues.isEmpty() ? "MAPPING_REQUIRED" : "REJECTED";
+            batch.revision = 1;
+            batch.createdAt = nowUtc();
+            batch.processedAt = batch.createdAt;
+            batch.completedAt = parsed.issues.isEmpty() ? null : batch.createdAt;
+            batch.issues = write(parsed.issues);
+            requireOne(batches.insertBatch(batch), "保存导入批次");
+            if (parsed.issues.isEmpty()) {
+                saveColumns(batch, parsed);
+            }
+            return new ImportBatchResult(batch, 0, 0);
+        });
+    }
+
+    // Implements: [AC-18] [AC-23] [AC-25] [AC-27] [AC-28] [AC-30]
+    public ImportBatchResult preview(Jwt jwt, long scopeId, long batchId, long revision, String filename,
+                                     InputStream input) throws IOException {
+        long actor = userId(jwt);
+        authorization.check(jwt, Long.toString(scopeId), PREVIEW);
+        Batch original = previewBatch(actor, revision, batches.findBatch(scopeId, batchId));
+        List<ColumnSelection> choices = confirmedColumns(mappings.findColumns(scopeId, batchId));
+        ParsedUpload parsed = parseUpload(filename, input, original.fileDigest, (bytes, isCsv, limit, upload) ->
+                isCsv ? csv.parse(bytes, limit, choices) : excel.parse(bytes, limit, choices));
+
+        return transaction.execute(status -> {
+            lockScope(scopes, scopeId);
+            Optional<Batch> locked = batches.lockBatch(scopeId, batchId);
+            authorization.check(jwt, Long.toString(scopeId), PREVIEW);
+            Batch batch = previewBatch(actor, revision, locked);
+            if (!Arrays.equals(batch.fileDigest, parsed.digest)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, FILE_MISMATCH);
+            }
+            // Every mapping write increments the locked batch revision. This also guards parsing in flight.
+            List<StoredColumn> columns = mappings.findColumns(scopeId, batchId);
+            List<String> targets = columns.stream().filter(c -> c.confirmed).map(c -> c.targetField).collect(Collectors.toList());
+            List<ImportRowValidator.Validation> validations = validator.validateMappedRows(targets, parsed.rows);
+            List<PreparedRow> rows = new ArrayList<>();
+            Map<String, ObjectNode> samples = new HashMap<>();
+            for (int i = 0; i < parsed.rows.size(); i++) {
+                rows.add(prepareRow(scopeId, parsed.rows.get(i), validations.get(i), samples));
+            }
+            for (StoredColumn column : columns) {
+                String values = sampleJson(samples.get(column.targetField));
+                if (!values.equals(column.samples)) {
+                    requireOne(mappings.updateSamples(scopeId, batchId, column.sourceIndex, values), "更新获准的映射示例");
+                }
+            }
+            return persistPreview(batch, rows, parsed.fileIssues(), true);
+        });
+    }
+
+    private Batch previewBatch(long actor, long revision, Optional<Batch> found) {
+        Batch batch = found.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (!visibility.canReadMapping(batch, actor, visibility.policies(batch.scopeId))) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        if (batch.revision != revision) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, ImportSubmitService.BATCH_REVISION_CONFLICT);
+        }
+        if ("REJECTED".equals(batch.status) || "COMMITTED".equals(batch.status)) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "终态批次不可重新预览");
+        }
+        return batch;
+    }
+
+    private List<ColumnSelection> confirmedColumns(List<StoredColumn> columns) {
+        return columns.stream().filter(c -> c.confirmed)
+                .map(c -> new ColumnSelection(c.sourceIndex, c.targetField, c.identityBasis)).collect(Collectors.toList());
+    }
+
+    private ParsedUpload parseUpload(String filename, InputStream input, boolean forMapping) throws IOException {
+        return parseUpload(filename, input, null, (bytes, isCsv, limit, parsed) -> {
+            if (forMapping) {
+                return isCsv ? csv.parse(bytes, limit, parsed::sampleFields) : excel.parse(bytes, limit, parsed::sampleFields);
+            }
+            return isCsv ? csv.parse(bytes, limit) : excel.parse(bytes, limit);
+        });
+    }
+
+    private interface RowReader {
+        List<ImportRow> read(InputStream input, boolean csvFile, int limit, ParsedUpload parsed) throws IOException;
+    }
+
+    private ParsedUpload parseUpload(String filename, InputStream input, byte[] expectedDigest, RowReader reader) throws IOException {
         String name = filename.toLowerCase(Locale.ROOT);
         boolean csvFile = name.endsWith(".csv");
         if (!csvFile && !name.endsWith(".xlsx")) {
             throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "仅支持 .xlsx 和 UTF-8 CSV");
         }
-
-        byte[] file;
-        List<ImportRow> rows;
-        List<Map<String, Object>> fileIssues = Collections.emptyList();
+        ParsedUpload parsed = new ParsedUpload();
         uploadLimits.acquire();
         long started = System.nanoTime();
         try {
-            file = uploadLimits.readFile(input);
+            byte[] file = uploadLimits.readFile(input);
+            parsed.digest = sha256().digest(file);
+            if (expectedDigest != null && !Arrays.equals(expectedDigest, parsed.digest)) {
+                return parsed;
+            }
+            int maxRows = uploadLimits.maxDataRows();
             try (InputStream bytes = new ByteArrayInputStream(file)) {
                 if (!csvFile) {
                     uploadLimits.checkWorkbook(file);
                 }
-                rows = csvFile ? csv.parse(bytes, uploadLimits.maxDataRows()) : excel.parse(bytes, uploadLimits.maxDataRows());
+                parsed.rows = reader.read(bytes, csvFile, maxRows, parsed);
             } catch (ImportTemplateException problem) {
-                rows = Collections.emptyList();
-                fileIssues = Collections.singletonList(issue("INVALID_FIELD", null, problem.getMessage(), problem.getRowNumber()));
+                parsed.issues = Collections.singletonList(issue("INVALID_FIELD", null, problem.getMessage(), problem.getRowNumber()));
             }
+            return parsed;
         } finally {
             ImportRequestLog.parsing(System.nanoTime() - started);
             uploadLimits.release();
         }
-        if (rows.isEmpty() && fileIssues.isEmpty()) {
-            fileIssues = Collections.singletonList(issue("INVALID_FIELD", null, "文件缺少招聘发布数据", null));
+    }
+
+    private static final class ParsedUpload {
+        byte[] digest;
+        List<ColumnMapping> columns = Collections.emptyList();
+        List<ImportRow> rows = Collections.emptyList();
+        List<Map<String, Object>> issues = Collections.emptyList();
+
+        List<Map<String, Object>> fileIssues() {
+            return rows.isEmpty() && issues.isEmpty()
+                    ? Collections.singletonList(issue("INVALID_FIELD", null, "文件缺少招聘发布数据", null)) : issues;
         }
-        return savePreview(jwt, scopeId, userId, sha256().digest(file), rows, fileIssues);
+
+        // Repeated target names keep their positions. Their meaning requires manual confirmation.
+        Map<Integer, String> sampleFields(List<String> headers) {
+            columns = ImportTemplate.prefill(headers);
+            Set<String> seen = new HashSet<>();
+            Set<String> ambiguous = new HashSet<>();
+            for (ColumnMapping column : columns) {
+                if (!seen.add(column.targetField)) {
+                    ambiguous.add(column.targetField);
+                }
+            }
+            Map<Integer, String> fields = new LinkedHashMap<>();
+            for (ColumnMapping column : columns) {
+                if (column.targetField != null && !ambiguous.contains(column.targetField)) {
+                    fields.put(column.sourceIndex, column.targetField);
+                }
+            }
+            return fields;
+        }
+    }
+
+    // Implements: [INV-01] [AC-24] [AC-25] [AC-27]. Only the first approved example per field is needed.
+    private void saveColumns(Batch batch, ParsedUpload parsed) {
+        Map<String, ObjectNode> samples = new HashMap<>();
+        Map<String, SourceUse> sources = new HashMap<>();
+        for (ImportRow row : parsed.rows) {
+            Map<String, String> fields = row.getFields();
+            String channel = fields.get("sourceChannel");
+            if (channel == null) {
+                continue;
+            }
+            try {
+                SourceUse source = sources.computeIfAbsent(channel, key -> sourcePolicy.requireSourceUse(batch.scopeId, key));
+                Map<String, String> retained = sourcePolicy.retain(source, channel, fields, fields.get("descriptionExcerpt"));
+                collectSamples(samples, source, retained);
+            } catch (AccessDeniedException denied) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "来源用途不允许访问", denied);
+            }
+        }
+        for (ColumnMapping column : parsed.columns) {
+            String sourceName = SourcePolicy.approvedSourceName(column.sourceName);
+            String values = sampleJson(samples.get(column.targetField));
+            requireOne(batches.insertColumn(batch, column, sourceName, values), "保存本批列映射");
+        }
+    }
+
+    private String sampleJson(ObjectNode sample) {
+        return sample == null ? "[]" : write(Collections.singletonList(sample));
+    }
+
+    private void collectSamples(Map<String, ObjectNode> samples, SourceUse source, Map<String, String> retained) {
+        SourcePolicy.project(retained, sourcePolicy.displayFields(source.getSourceId(), source.getDisplayFields()))
+                .forEach((field, value) -> samples.computeIfAbsent(field, key -> json.createObjectNode()
+                        .put("sourceId", Long.toString(source.getSourceId())).put("value", value)));
     }
 
     // Implements: [AC-19] [AC-20] [AC-21] [AC-22] [AC-23] [AC-26] [INV-07].
@@ -127,46 +312,96 @@ public class ImportPreviewService {
             }
             List<PreparedRow> rows = new ArrayList<>();
             for (ImportRow importRow : input) {
-                rows.add(prepareRow(scopeId, importRow));
+                rows.add(prepareRow(scopeId, importRow, validator.validate(importRow), null));
             }
-            review.decide(scopeId, rows);
-            int errorRows = (int) rows.stream().filter(prepared -> prepared.row.action == null).count();
-            boolean rejected = errorRows > 0 || !batchIssues.isEmpty();
-            boolean pending = rows.stream().anyMatch(prepared -> !prepared.changes.isEmpty());
             Batch batch = new Batch();
             batch.scopeId = scopeId;
             batch.uploadedBy = userId;
             batch.fileDigest = digest;
-            batch.status = rejected ? "REJECTED" : pending ? "REVIEW_REQUIRED" : "READY";
-            batch.revision = 1;
             batch.createdAt = nowUtc();
-            batch.completedAt = rejected ? batch.createdAt : null;
-            batch.issues = write(batchIssues);
-            requireOne(batches.insertBatch(batch), "保存导入批次");
-            for (PreparedRow prepared : rows) {
-                Row row = prepared.row;
-                row.batchId = batch.id;
-                row.fields = write(prepared.fields);
-                row.issues = write(prepared.issues);
-                row.matchSnapshot = prepared.snapshot == null ? null : write(prepared.snapshot);
-                requireOne(batches.insertRow(row), "保存导入行");
-                if (!rejected) {
-                    for (FieldChange change : prepared.changes) {
-                        change.batchId = batch.id;
-                        requireOne(batches.insertChange(change), "保存待核验字段差异");
-                    }
-                }
-            }
-            int inserts = rejected ? 0 : (int) rows.stream().filter(prepared -> "INSERT".equals(prepared.row.action)).count();
-            return new ImportBatchResult(batch, inserts, errorRows);
+            return persistPreview(batch, rows, batchIssues, false);
         });
     }
 
-    private PreparedRow prepareRow(long scopeId, ImportRow input) {
+    private ImportBatchResult persistPreview(Batch batch, List<PreparedRow> rows,
+                                             List<Map<String, Object>> batchIssues, boolean replace) {
+        review.decide(batch.scopeId, rows);
+        int errorRows = (int) rows.stream().filter(prepared -> prepared.row.action == null).count();
+        boolean rejected = errorRows > 0 || !batchIssues.isEmpty();
+        if (replace) {
+            restoreConfirmations(batch, rows);
+            batches.deleteChanges(batch.scopeId, batch.id);
+            batches.deleteRows(batch.scopeId, batch.id);
+        }
+        boolean pending = rows.stream().flatMap(prepared -> prepared.changes.stream()).anyMatch(change -> change.confirmedBy == null);
+        batch.status = rejected ? "REJECTED" : pending ? "REVIEW_REQUIRED" : "READY";
+        batch.processedAt = replace ? nowUtc() : batch.createdAt;
+        batch.completedAt = rejected ? batch.processedAt : null;
+        batch.issues = write(batchIssues);
+        if (replace) {
+            requireOne(batches.updatePreview(batch), "更新本批预览与修订号");
+            batch.revision++;
+        } else {
+            batch.revision = 1;
+            requireOne(batches.insertBatch(batch), "保存导入批次");
+        }
+        for (PreparedRow prepared : rows) {
+            Row row = prepared.row;
+            row.batchId = batch.id;
+            row.fields = write(prepared.fields);
+            row.issues = write(prepared.issues);
+            row.matchSnapshot = prepared.snapshot == null ? null : write(prepared.snapshot);
+            requireOne(batches.insertRow(row), "保存导入行");
+            if (!rejected) {
+                for (FieldChange change : prepared.changes) {
+                    change.batchId = batch.id;
+                    requireOne(batches.insertChange(change), "保存待核验字段差异");
+                }
+            }
+        }
+        int inserts = rejected ? 0 : (int) rows.stream().filter(prepared -> "INSERT".equals(prepared.row.action)).count();
+        return new ImportBatchResult(batch, inserts, errorRows);
+    }
+
+    // Implements: [AC-30]. Carry forward only the same confirmed difference and source evidence.
+    private void restoreConfirmations(Batch batch, List<PreparedRow> rows) {
+        Map<Integer, Map<String, FieldChange>> confirmed = batches.findChanges(batch.scopeId, batch.id).stream()
+                .filter(change -> change.confirmedBy != null)
+                .collect(Collectors.groupingBy(change -> change.rowNumber, Collectors.toMap(change -> change.field, change -> change)));
+        if (confirmed.isEmpty()) {
+            return;
+        }
+        Map<Long, SourcePolicyMapper.DisplayPolicy> policies = visibility.policies(batch.scopeId);
+        Map<Integer, Row> previousRows = batches.findRows(batch.scopeId, batch.id).stream()
+                .collect(Collectors.toMap(row -> row.rowNumber, row -> row));
+        for (PreparedRow prepared : rows) {
+            Row next = prepared.row;
+            Row previous = previousRows.get(next.rowNumber);
+            if (previous == null || previous.publicationId == null || !Objects.equals(previous.publicationId, next.publicationId)
+                    || !Objects.equals(previous.sourceId, next.sourceId) || !Objects.equals(previous.obtainedAt, next.obtainedAt)
+                    || !Objects.equals(previous.sourcePublicationNumber, next.sourcePublicationNumber)
+                    || !Objects.equals(previous.originalUrl, next.originalUrl) || !Objects.equals(previous.provenance, next.provenance)) {
+                continue;
+            }
+            for (FieldChange change : prepared.changes) {
+                FieldChange old = confirmed.getOrDefault(next.rowNumber, Collections.emptyMap()).get(change.field);
+                if (old != null && Objects.equals(old.previousValue, change.previousValue)
+                        && Objects.equals(old.proposedValue, change.proposedValue)
+                        && Objects.equals(old.previousEvidenceId, change.previousEvidenceId) && sourcePolicy.canConfirm(old, policies)
+                        && sourcePolicy.canCheckEvidence(old, policies)) {
+                    change.confirmedBy = old.confirmedBy;
+                    change.confirmedAt = old.confirmedAt;
+                    change.basis = old.basis;
+                }
+            }
+        }
+    }
+
+    private PreparedRow prepareRow(long scopeId, ImportRow input, ImportRowValidator.Validation validation,
+                                   Map<String, ObjectNode> samples) {
         Row row = new Row();
         row.scopeId = scopeId;
         row.rowNumber = input.getRowNumber();
-        ImportRowValidator.Validation validation = validator.validate(input);
         Map<String, String> retained = new LinkedHashMap<>();
         String sourceChannel = input.getFields().get("sourceChannel");
         // Implements: [INV-01] [AC-18] [AC-25]. Record missing input before applying retention.
@@ -176,9 +411,16 @@ public class ImportPreviewService {
             validation.getIssues().forEach(problem -> problem.getFields().forEach(fields::remove));
             try {
                 SourceUse source = sourcePolicy.requireSourceUse(scopeId, sourceChannel);
-                retained = sourcePolicy.retain(source, sourceChannel, fields, fields.get("jobDescription"));
+                retained = sourcePolicy.retain(source, sourceChannel, fields, fields.getOrDefault("descriptionExcerpt", fields.get("jobDescription")));
+                if (samples != null && validation.getValidRow().isPresent()) {
+                    collectSamples(samples, source, retained);
+                }
                 if (retained.containsKey("sourceChannel")) {
                     row.sourceId = source.getSourceId();
+                    // Implements: [AC-24] [AC-29]. Assess the input before applying the source projection.
+                    row.missingAnalysisFields = write(validation.missingAnalysisFields(
+                            sourcePolicy.retainFields(row.sourceId, source.getRetainFields()),
+                            sourcePolicy.displayFields(row.sourceId, source.getDisplayFields())));
                 }
             } catch (AccessDeniedException denied) {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN, "来源用途不允许访问", denied);

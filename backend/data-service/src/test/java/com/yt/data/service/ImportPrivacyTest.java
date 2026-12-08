@@ -51,7 +51,10 @@ class ImportPrivacyTest {
             applySourceProjection(db, scope);
             seedExistingPublication(chain, format, extension);
 
-            JsonNode rejected = safe(chain.upload("invalid." + extension, invalidHeadcount(file, format)), 422);
+            String invalidName = "invalid." + extension;
+            byte[] invalid = invalidHeadcount(file, format);
+            JsonNode invalidBatch = safe(chain.upload(invalidName, invalid), 201);
+            JsonNode rejected = safe(chain.mapAndPreview(invalidBatch, invalidName, invalid), 422);
             String rejectedPath = chain.batches() + "/" + rejected.required("batchId").textValue();
             assertThat(safe(chain.request("GET", rejectedPath, null), 200).required("status").textValue()).isEqualTo("REJECTED");
             JsonNode issue = rows(chain, rejectedPath).get(0).required("issues").get(0);
@@ -60,13 +63,43 @@ class ImportPrivacyTest {
             assertThat(db.queryForObject("SELECT COUNT(*) FROM recruitment_publication WHERE scope_id=?", Integer.class, scope))
                     .isEqualTo(1);
 
-            JsonNode preview = safe(chain.upload("privacy." + extension, file), 201);
+            String filename = "privacy." + extension;
+            JsonNode created = safe(chain.upload(filename, file), 201);
+            String mappingPath = chain.batches() + "/" + created.required("id").textValue() + "/mapping";
+            JsonNode mapping = safe(chain.request("GET", mappingPath, null), 200);
+            JsonNode saved = safe(chain.request("PUT", mappingPath, UploadChainTestSupport.selections(mapping)), 200);
+            String previewPath = chain.batches() + "/" + created.required("id").textValue();
+            String revision = saved.required("revision").textValue();
+            assertThat(safe(chain.preview(previewPath, revision, filename, invalid), 409).required("code").textValue())
+                    .isEqualTo("FILE_MISMATCH");
+            JsonNode preview = safe(chain.preview(previewPath, revision, filename, file), 200);
             assertThat(preview.required("status").textValue()).isEqualTo("REVIEW_REQUIRED");
             String id = preview.required("id").textValue();
             String path = chain.batches() + "/" + id;
+            // Implements: [AC-24] [AC-27] [AC-29] [AC-30]. Clear superseded skill samples in the same revision.
+            JsonNode beforeChange = safe(chain.request("GET", mappingPath, null), 200);
+            ObjectNode edit = UploadChainTestSupport.selections(beforeChange);
+            int skillIndex = -1;
+            for (int i = 0; i < edit.required("columns").size(); i++) {
+                ObjectNode column = (ObjectNode) edit.required("columns").get(i);
+                if ("skillRequirements".equals(column.path("targetField").asText())) {
+                    skillIndex = i;
+                    column.putNull("targetField");
+                }
+            }
+            assertThat(skillIndex).isNotNegative();
+            JsonNode changed = safe(chain.request("PUT", mappingPath, edit), 200);
+            assertThat(changed.required("columns").get(skillIndex).required("sampleValues")).isEmpty();
+            assertThat(db.queryForObject("SELECT CAST(samples AS CHAR) FROM import_column_mapping "
+                    + "WHERE scope_id=? AND batch_id=? AND source_index=?", String.class, scope, id, skillIndex + 1)).isEqualTo("[]");
+            edit = UploadChainTestSupport.selections(beforeChange);
+            edit.set("revision", changed.required("revision"));
+            JsonNode restored = safe(chain.request("PUT", mappingPath, edit), 200);
+            preview = safe(chain.preview(path, restored.required("revision").textValue(), filename, file), 200);
             JsonNode decisions = rows(chain, path);
             JsonNode update = decisions.get(0);
             JsonNode insert = decisions.get(1);
+            assertThat(insert.required("missingAnalysisFields").toString()).doesNotContain("salary");
             assertThat(update.required("action").textValue()).isEqualTo("UPDATE");
             assertThat(insert.required("action").textValue()).isEqualTo("INSERT");
             assertThat(insert.required("fields").required("descriptionExcerpt").textValue()).isEqualTo("合成隐私核验技能");
@@ -119,7 +152,8 @@ class ImportPrivacyTest {
 
     private void seedExistingPublication(UploadChainTestSupport chain, Format format, String extension) throws Exception {
         byte[] baseline = ImportCaseFiles.generate(ImportCaseFiles.load(), "same-successful-file", format).get("original");
-        JsonNode original = safe(chain.upload("original." + extension, baseline), 201);
+        String filename = "original." + extension;
+        JsonNode original = safe(chain.mapAndPreview(safe(chain.upload(filename, baseline), 201), filename, baseline), 200);
         safe(chain.request("POST", chain.batches() + "/" + original.required("id").textValue() + "/submit",
                 json.createObjectNode().set("revision", original.required("revision"))), 200);
     }

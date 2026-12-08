@@ -1,0 +1,187 @@
+{
+  "specIds": ["REQ-02", "AC-02", "AC-27", "AC-28", "AC-29"],
+  "authorization": {
+    "scopeId": 101,
+    "sourceId": 201,
+    "sourceChannel": "合成招聘公告甲",
+    "canAcquire": true,
+    "retainFields": ["companyName", "jobTitle", "sourceChannel", "obtainedAt", "originalUrl", "provenance", "sourcePublicationNumber", "publishedOn", "region", "workCity", "industryCategory", "education", "experience", "salary", "descriptionExcerpt", "headcount", "skillRequirements", "toolRequirements", "engineeringCapabilities"],
+    "displayFields": ["companyName", "jobTitle", "sourceChannel", "obtainedAt", "originalUrl", "provenance", "sourcePublicationNumber", "publishedOn", "region", "workCity", "industryCategory", "education", "experience", "salary", "descriptionExcerpt", "headcount", "skillRequirements", "toolRequirements", "engineeringCapabilities"]
+  },
+  "columns": {
+    "standard": [
+      { "sourceIndex": 1, "sourceName": "企业名称", "targetField": "companyName" },
+      { "sourceIndex": 2, "sourceName": "岗位名称", "targetField": "jobTitle" },
+      { "sourceIndex": 3, "sourceName": "来源渠道", "targetField": "sourceChannel" },
+      { "sourceIndex": 4, "sourceName": "取得时间", "targetField": "obtainedAt" },
+      { "sourceIndex": 5, "sourceName": "原始链接", "targetField": "originalUrl" },
+      { "sourceIndex": 6, "sourceName": "出处", "targetField": "provenance" },
+      { "sourceIndex": 7, "sourceName": "发布编号", "targetField": "sourcePublicationNumber" },
+      { "sourceIndex": 8, "sourceName": "原始发布日期", "targetField": "publishedOn" },
+      { "sourceIndex": 9, "sourceName": "地区", "targetField": "region" },
+      { "sourceIndex": 10, "sourceName": "工作城市", "targetField": "workCity" },
+      { "sourceIndex": 11, "sourceName": "行业分类", "targetField": "industryCategory" },
+      { "sourceIndex": 12, "sourceName": "学历", "targetField": "education" },
+      { "sourceIndex": 13, "sourceName": "经验", "targetField": "experience" },
+      { "sourceIndex": 14, "sourceName": "薪资", "targetField": "salary" },
+      { "sourceIndex": 15, "sourceName": "岗位描述", "targetField": "descriptionExcerpt" },
+      { "sourceIndex": 16, "sourceName": "招聘人数", "targetField": "headcount" },
+      { "sourceIndex": 17, "sourceName": "技能要求", "targetField": "skillRequirements" },
+      { "sourceIndex": 18, "sourceName": "工具要求", "targetField": "toolRequirements" },
+      { "sourceIndex": 19, "sourceName": "工程能力", "targetField": "engineeringCapabilities" }
+    ],
+    "aliases": [
+      { "sourceIndex": 1, "sourceName": "公司名称", "targetField": "companyName" },
+      { "sourceIndex": 2, "sourceName": "招聘职位", "targetField": "jobTitle" },
+      { "sourceIndex": 3, "sourceName": "授权来源", "targetField": "sourceChannel" },
+      { "sourceIndex": 4, "sourceName": "实际取得时间", "targetField": "obtainedAt" },
+      { "sourceIndex": 5, "sourceName": "原始链接", "targetField": "originalUrl" },
+      { "sourceIndex": 6, "sourceName": "逐行出处", "targetField": "provenance" },
+      { "sourceIndex": 7, "sourceName": "发布编号", "targetField": "sourcePublicationNumber" },
+      { "sourceIndex": 8, "sourceName": "发布日期", "targetField": "publishedOn" },
+      { "sourceIndex": 9, "sourceName": "地点", "targetField": "region" },
+      { "sourceIndex": 10, "sourceName": "地点", "targetField": "workCity" },
+      { "sourceIndex": 11, "sourceName": "所属行业", "targetField": "industryCategory" },
+      { "sourceIndex": 12, "sourceName": "学历", "targetField": "education" },
+      { "sourceIndex": 13, "sourceName": "经验", "targetField": "experience" },
+      { "sourceIndex": 14, "sourceName": "月薪范围", "targetField": "salary" },
+      { "sourceIndex": 15, "sourceName": "岗位描述", "targetField": "descriptionExcerpt" },
+      { "sourceIndex": 16, "sourceName": "招聘人数", "targetField": "headcount" },
+      { "sourceIndex": 17, "sourceName": "技能要求", "targetField": "skillRequirements" },
+      { "sourceIndex": 18, "sourceName": "工具要求", "targetField": "toolRequirements" },
+      { "sourceIndex": 19, "sourceName": "工程能力", "targetField": "engineeringCapabilities" },
+      { "sourceIndex": 20, "sourceName": "证券代码", "targetField": null },
+      { "sourceIndex": 21, "sourceName": "上市公司名称", "targetField": null },
+      { "sourceIndex": 22, "sourceName": "下属人数", "targetField": null }
+    ]
+  },
+  "rows": [
+    {
+      "rowNumber": 2,
+      "sourceTable": "X",
+      "sourceValues": {
+        "招聘职位": "设备工程师",
+        "地区": "华东"
+      },
+      "fields": {
+        "companyName": "合成设备公司",
+        "jobTitle": "设备工程师",
+        "region": "华东",
+        "sourceChannel": "合成招聘公告甲",
+        "obtainedAt": "2026-11-26T09:02:00+08:00",
+        "provenance": "合成授权交付 v1 / X 分表 / 原始行 2"
+      },
+      "skipped": {},
+      "missingAnalysisFields": ["workCity", "industryCategory", "skillRequirements", "publishedOn"],
+      "action": "INSERT",
+      "warnings": ["MISSING_PUBLICATION_IDENTIFIERS"],
+      "resultStatus": "COMMITTED"
+    },
+    {
+      "rowNumber": 3,
+      "sourceTable": "B",
+      "sourceValues": {
+        "公司名称": "甲公司",
+        "上市公司名称": "乙公司",
+        "岗位": "采购员",
+        "证券代码": "000123"
+      },
+      "fields": {
+        "companyName": "甲公司",
+        "jobTitle": "采购员",
+        "publishedOn": "2026-11-25",
+        "workCity": "宁波市",
+        "industryCategory": "制造业",
+        "skillRequirements": "采购核算",
+        "sourceChannel": "合成招聘公告甲",
+        "obtainedAt": "2026-11-26T09:03:00+08:00",
+        "provenance": "合成授权交付 v1 / B 分表 / 原始行 2"
+      },
+      "skipped": {
+        "证券代码": "000123",
+        "上市公司名称": "乙公司"
+      },
+      "missingAnalysisFields": [],
+      "action": "INSERT",
+      "warnings": ["MISSING_PUBLICATION_IDENTIFIERS"],
+      "resultStatus": "COMMITTED",
+      "recruitingCompanyBasis": "合成授权交付 v1 / B 分表说明及原始行 2 确认甲公司为招聘主体，乙公司仅为关联上市公司。"
+    },
+    {
+      "rowNumber": 4,
+      "sourceTable": "C",
+      "sourceValues": {
+        "岗位": "主管",
+        "下属人数": "8",
+        "工作地点": "南京市"
+      },
+      "fields": {
+        "companyName": "合成制造公司",
+        "jobTitle": "主管",
+        "workCity": "南京市",
+        "sourceChannel": "合成招聘公告甲",
+        "obtainedAt": "2026-11-26T09:04:00+08:00",
+        "provenance": "合成授权交付 v1 / C 分表 / 原始行 2"
+      },
+      "skipped": {
+        "下属人数": "8"
+      },
+      "missingAnalysisFields": ["industryCategory", "skillRequirements", "publishedOn"],
+      "action": "INSERT",
+      "warnings": ["MISSING_PUBLICATION_IDENTIFIERS"],
+      "resultStatus": "COMMITTED",
+      "recruitingCompanyBasis": "合成授权交付 v1 / C 分表交付说明确认招聘主体为合成制造公司，工作地点明确到南京市。"
+    },
+    {
+      "rowNumber": 5,
+      "sourceTable": "E",
+      "sourceValues": {
+        "企业名称": "丙公司",
+        "职位名称": "测试员",
+        "职位月薪": "面议"
+      },
+      "fields": {
+        "companyName": "丙公司",
+        "jobTitle": "测试员",
+        "salary": "面议",
+        "workCity": "杭州市",
+        "skillRequirements": "软件测试",
+        "publishedOn": "2026-11-25",
+        "headcount": "900719925474099312345",
+        "sourcePublicationNumber": "000000004",
+        "sourceChannel": "合成招聘公告甲",
+        "obtainedAt": "2026-11-26T09:05:00+08:00",
+        "provenance": "合成授权交付 v1 / E 分表 / 原始行 2\n月薪见同一行的职位月薪列"
+      },
+      "skipped": {},
+      "missingAnalysisFields": ["industryCategory"],
+      "action": "INSERT",
+      "warnings": [],
+      "resultStatus": "COMMITTED"
+    }
+  ],
+  "sourceChannelCases": [
+    {
+      "input": "aliases",
+      "sourceIndex": 3,
+      "targetField": null,
+      "issue": {
+        "code": "MISSING_REQUIRED_MAPPING",
+        "field": "sourceChannel",
+        "rowNumber": null
+      },
+      "canSubmit": false
+    },
+    {
+      "input": "aliases",
+      "sourceIndex": 3,
+      "rowNumber": 3,
+      "value": "",
+      "issue": {
+        "field": "sourceChannel",
+        "rowNumber": 3
+      },
+      "canSubmit": false
+    }
+  ]
+}

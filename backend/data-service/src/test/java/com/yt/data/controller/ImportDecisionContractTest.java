@@ -14,11 +14,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ImportDecisionContractTest extends ReviewImportApiTestSupport {
     // Verifies: [AC-19] [INV-07].
     @Test
-    @DisplayName("AC-19 新预览 201，重传和重提同文件均 200 并返回原批次")
+    @DisplayName("AC-19 重传和重提成功文件均 200 并返回原批次，其他文件新建批次")
     void distinguishesNewPreviewFromReplay() throws Exception {
         MockMultipartFile original = uploadFile("first");
-        JsonNode preview = upload(original, status().isCreated());
-        String id = preview.required("id").textValue();
+        String id = Long.toString(historicalPreview(original));
         JsonNode result = submit(id, "1", status().isOk());
         assertThat(result.required("status").textValue()).isEqualTo("COMMITTED");
         assertThat(upload(original, status().isOk())).isEqualTo(result);
@@ -31,7 +30,7 @@ class ImportDecisionContractTest extends ReviewImportApiTestSupport {
     @DisplayName("AC-22 未核验提交返回 422、可见批次与行级码，并可分页核对退回结果")
     void returnsTheUnconfirmedRejectionAndItsPersistedIssue() throws Exception {
         seed("first");
-        String id = upload(uploadFile("educationMissing", "headcountChange"), status().isCreated()).required("id").textValue();
+        String id = historicalPreview("educationMissing", "headcountChange");
         JsonNode rejected = submit(id, "1", status().isUnprocessableEntity());
         assertError(rejected, "unconfirmed", id);
         assertThat(rows(id).get(1).required("issues")).isEqualTo(rejected.required("issues"));
@@ -40,22 +39,20 @@ class ImportDecisionContractTest extends ReviewImportApiTestSupport {
 
     // Verifies: [AC-26] [AC-25] [INV-01]
     @Test
-    @DisplayName("AC-26/25 上传冲突定位两行，撤掉展示权后不披露问题或批次 ID")
+    @DisplayName("AC-26/25 历史预览冲突定位两行，撤掉展示权后不披露问题或批次 ID")
     void returnsConflictIssuesOnlyForAVisibleBatch() throws Exception {
         MockMultipartFile conflict = uploadFile("first", "conflictingHeadcount");
-        JsonNode rejected = upload(conflict, status().isUnprocessableEntity());
-        String id = rejected.required("batchId").textValue();
+        String id = Long.toString(historicalPreview(conflict));
+        JsonNode rejected = submit(id, "1", status().isUnprocessableEntity());
         assertError(rejected, "conflict", id);
         assertThat(rows(id).get(0).required("issues").get(0)).isEqualTo(rejected.required("issues").get(0));
         assertThat(rows(id).get(1).required("issues").get(0)).isEqualTo(rejected.required("issues").get(1));
         assertNoEffectiveRows(id);
 
         jdbc.update("UPDATE scope_source_policy SET display_fields=JSON_ARRAY() WHERE scope_id=? AND source_id=201", scopeId);
-        JsonNode hidden = upload(conflict, status().isUnprocessableEntity());
+        JsonNode hidden = submit(id, "1", status().isNotFound());
         assertThat(hidden.has("batchId")).isFalse();
         assertThat(hidden.required("issues")).isEmpty();
-        JsonNode missing = submit(id, "1", status().isNotFound());
-        assertThat(missing.has("batchId")).isFalse();
     }
 
     // Verifies: [AC-19] [AC-20] [AC-21] [AC-25]
@@ -63,8 +60,7 @@ class ImportDecisionContractTest extends ReviewImportApiTestSupport {
     @DisplayName("AC-19/20/21 混合生效计数及分页获准核验依据、警告与共享样例一致")
     void retainsApprovedEvidenceAndWarningsInCommittedRows() throws Exception {
         seed("first", "educationMissing");
-        String id = upload(uploadFile("headcountChange", "educationMissing", "differentIdentifiers", "missingIdentifiers"),
-                status().isCreated()).required("id").textValue();
+        String id = historicalPreview("headcountChange", "educationMissing", "differentIdentifiers", "missingIdentifiers");
         JsonNode confirmations = contract("confirmations.json");
         replace(id, confirmations.required("partialRequest").toString(), status().isOk());
         JsonNode result = submit(id, "2", status().isOk());
@@ -73,6 +69,8 @@ class ImportDecisionContractTest extends ReviewImportApiTestSupport {
         for (String key : new String[]{"id", "scopeId", "createdAt", "completedAt"}) {
             expected.set(key, result.required(key));
         }
+        expected.putNull("fileName");
+        expected.set("processedAt", result.required("completedAt"));
         assertThat(result).isEqualTo(expected);
 
         JsonNode items = rows(id);

@@ -1,0 +1,17 @@
+{
+  "items": [
+    {
+      "id": "43", "scopeId": "101", "status": "REJECTED", "revision": "3",
+      "fileName": "aliases.csv", "createdAt": "2026-11-26T02:00:00Z",
+      "processedAt": "2026-11-26T02:03:00Z", "completedAt": "2026-11-26T02:03:00Z",
+      "counts": {"insert": 0, "update": 0, "skip": 0, "warningRows": 0, "errorRows": 1}
+    },
+    {
+      "id": "42", "scopeId": "101", "status": "COMMITTED", "revision": "3",
+      "fileName": "standard.csv", "createdAt": "2026-11-26T01:30:00Z",
+      "processedAt": "2026-11-26T01:32:00Z", "completedAt": "2026-11-26T01:32:00Z",
+      "counts": {"insert": 1, "update": 0, "skip": 0, "warningRows": 0, "errorRows": 0}
+    }
+  ],
+  "page": 1, "size": 20, "total": 2
+}

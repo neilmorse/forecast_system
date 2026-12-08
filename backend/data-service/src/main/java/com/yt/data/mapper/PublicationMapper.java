@@ -16,7 +16,7 @@ import java.util.Optional;
 @Mapper
 public interface PublicationMapper {
     String PUBLICATION_COLUMNS = "id, scope_id AS scopeId, company_name AS companyName, job_title AS jobTitle, "
-            + "published_on AS publishedOn, headcount, region, education, experience, salary, "
+            + "published_on AS publishedOn, headcount, region, work_city AS workCity, industry_category AS industryCategory, education, experience, salary, "
             + "description_excerpt AS descriptionExcerpt, skill_requirements AS skillRequirements, "
             + "tool_requirements AS toolRequirements, engineering_capabilities AS engineeringCapabilities, "
             + "effective_at AS effectiveAt, record_version AS recordVersion, name_digest AS nameDigest";
@@ -24,11 +24,11 @@ public interface PublicationMapper {
             + "batch_id AS batchId, `row_number` AS rowNumber, obtained_at AS obtainedAt, "
             + "source_publication_number AS sourcePublicationNumber, original_url AS originalUrl, provenance";
 
-    // Implements: [REQ-02] [INV-07] [AC-02] [AC-18]
+    // Implements: [REQ-02] [INV-07] [AC-02] [AC-18] [AC-29]
     @Insert("INSERT INTO recruitment_publication (scope_id, company_name, job_title, published_on, headcount, "
-            + "region, education, experience, salary, description_excerpt, skill_requirements, tool_requirements, "
+            + "region, work_city, industry_category, education, experience, salary, description_excerpt, skill_requirements, tool_requirements, "
             + "engineering_capabilities, effective_at, name_digest) VALUES (#{scopeId}, #{companyName}, #{jobTitle}, "
-            + "#{publishedOn}, #{headcount}, #{region}, #{education}, #{experience}, #{salary}, #{descriptionExcerpt}, "
+            + "#{publishedOn}, #{headcount}, #{region}, #{workCity}, #{industryCategory}, #{education}, #{experience}, #{salary}, #{descriptionExcerpt}, "
             + "#{skillRequirements}, #{toolRequirements}, #{engineeringCapabilities}, #{effectiveAt}, #{nameDigest})")
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insertPublication(Publication publication);
@@ -40,6 +40,8 @@ public interface PublicationMapper {
             "<if test='changes.containsKey(&quot;publishedOn&quot;)'>published_on=#{changes.publishedOn},</if>",
             "<if test='changes.containsKey(&quot;headcount&quot;)'>headcount=#{changes.headcount},</if>",
             "<if test='changes.containsKey(&quot;region&quot;)'>region=#{changes.region},</if>",
+            "<if test='changes.containsKey(&quot;workCity&quot;)'>work_city=#{changes.workCity},</if>",
+            "<if test='changes.containsKey(&quot;industryCategory&quot;)'>industry_category=#{changes.industryCategory},</if>",
             "<if test='changes.containsKey(&quot;education&quot;)'>education=#{changes.education},</if>",
             "<if test='changes.containsKey(&quot;experience&quot;)'>experience=#{changes.experience},</if>",
             "<if test='changes.containsKey(&quot;salary&quot;)'>salary=#{changes.salary},</if>",
@@ -107,6 +109,8 @@ public interface PublicationMapper {
         public LocalDate publishedOn;
         public String headcount;
         public String region;
+        public String workCity;
+        public String industryCategory;
         public String education;
         public String experience;
         public String salary;

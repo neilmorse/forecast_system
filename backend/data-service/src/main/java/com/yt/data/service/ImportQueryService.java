@@ -44,7 +44,7 @@ public class ImportQueryService {
         Map<Long, DisplayPolicy> policies = visibility.policies(scopeId);
         List<BatchSummary> visible = new ArrayList<>();
         for (Batch batch : batches.findBatches(scopeId)) {
-            visibility.project(batch, policies).ifPresent(projected -> visible.add(projected.summary));
+            visibility.project(batch, policies, jwt.getSubject()).ifPresent(projected -> visible.add(projected.summary));
         }
         visible.sort(Comparator.comparing((BatchSummary summary) -> summary.batch.createdAt)
                 .thenComparingLong(summary -> summary.batch.id).reversed());
@@ -66,7 +66,7 @@ public class ImportQueryService {
 
     private BatchProjection requireBatch(Jwt jwt, long scopeId, long batchId) {
         authorization.check(jwt, Long.toString(scopeId), QUERY_RESULT);
-        return visibility.find(scopeId, batchId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        return visibility.find(scopeId, batchId, jwt.getSubject()).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
     static void requirePage(int page, int size) {

@@ -3,6 +3,7 @@ package com.yt.data.security;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.yt.data.DataApplication;
 import com.yt.data.mapper.ImportDatabaseSnapshot;
 import com.yt.data.parse.ImportCaseFiles;
@@ -48,6 +49,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 
+import static com.yt.data.parse.UploadChainTestSupport.selections;
 import static com.yt.data.mapper.ImportLockTestSupport.await;
 import static com.yt.data.mapper.ImportLockTestSupport.awaitRowLockWait;
 import static com.yt.data.security.AuthorizationClient.Action.PREVIEW;
@@ -124,7 +126,7 @@ class RevokedPermissionTest {
         if (scope == 0) {
             return;
         }
-        for (String table : Arrays.asList("successful_import", "import_field_change", "publication_field_source",
+        for (String table : Arrays.asList("successful_import", "import_column_mapping", "import_field_change", "publication_field_source",
                 "publication_identifier", "publication_source", "import_row", "import_batch",
                 "recruitment_publication", "scope_source_policy", "scope_control")) {
             data.update("DELETE FROM " + table + " WHERE scope_id=?", scope);
@@ -157,7 +159,10 @@ class RevokedPermissionTest {
             resume.countDown();
         }
         assertDenied(pending.get(10, TimeUnit.SECONDS), revocation.status);
+        ObjectNode selection = selections(send(observer, get(batches() + "/" + batch + "/mapping"), 200));
         for (MockHttpServletRequestBuilder request : Arrays.asList(upload("first"), confirm(batch, "2"),
+                get(batches() + "/" + batch + "/mapping"), mappingWrite(batch, selection),
+                reupload("headcountChange", batch, ready.required("revision").textValue()),
                 get(batches() + PAGE), get(batches() + "/" + batch), get(batches() + "/" + batch + "/rows" + PAGE),
                 get(publications() + PAGE), get(publications() + "/" + publication))) {
             assertDenied(send(actor, request, revocation.status), revocation.status);
@@ -172,13 +177,18 @@ class RevokedPermissionTest {
     @Test
     @DisplayName("AC-25 上传已获准，但锁内预览校验前撤权会阻断预览")
     void checksAuthorizationAgainAtPreview() throws Exception {
+        JsonNode working = send(actor, upload("first"), 201);
+        String id = working.required("id").textValue();
+        String mapping = batches() + "/" + id + "/mapping";
+        assertDenied(send(observer, get(mapping), 404), 404);
+        JsonNode saved = send(actor, mappingWrite(id, selections(send(actor, get(mapping), 200))), 200);
         Map<String, List<Map<String, Object>>> before = snapshot();
-        doAnswer(call -> {
+        doAnswer(call -> call.callRealMethod()).doAnswer(call -> {
             revoke(Revocation.SCOPE);
             return call.callRealMethod();
         }).when(authorization).check(any(), eq(Long.toString(scope)), eq(PREVIEW));
 
-        assertDenied(send(actor, upload("first"), 403), 403);
+        assertDenied(send(actor, reupload("first", id, saved.required("revision").textValue()), 403), 403);
         assertThat(send(observer, get(batches() + PAGE), 200).required("total").intValue()).isZero();
         assertUnchanged(before);
     }
@@ -302,6 +312,38 @@ class RevokedPermissionTest {
         assertHeadcount("5");
     }
 
+    // Implements: [AC-24] [AC-25] [AC-27]. One visible source admits only its own rows and samples.
+    @Test
+    @DisplayName("AC-25 混合来源撤销一项许可后只计可见行，重传及提交被拒且零写入")
+    void filtersMixedSourcesBeforePaginationAndWriting() throws Exception {
+        data.update("INSERT INTO scope_source_policy (scope_id,source_id,can_acquire,retain_fields,display_fields) SELECT ?, source_id, can_acquire, retain_fields, display_fields "
+                + "FROM scope_source_policy WHERE scope_id=102 AND source_id=202", scope);
+        ObjectNode rows = (ObjectNode) files.required("rows");
+        ObjectNode restricted = rows.required("differentIdentifiers").deepCopy();
+        restricted.put("sourceChannel", "合成招聘公告乙").put("jobTitle", "合成受限职位乙");
+        rows.set("restricted", restricted);
+        MockMultipartFile input = file("restricted", "first");
+        JsonNode batch = send(actor, multipart(batches()).file(input), 201);
+        String path = batches() + "/" + batch.required("id").textValue();
+        String mapping = path + "/mapping";
+        JsonNode saved = send(actor, mappingWrite(batch.required("id").textValue(), selections(send(actor, get(mapping), 200))), 200);
+        JsonNode ready = send(actor, multipart(path + "/preview").file(input)
+                .param("revision", saved.required("revision").textValue()), 200);
+        Map<String, List<Map<String, Object>>> before = snapshot();
+        new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+            data.queryForObject("SELECT scope_id FROM scope_control WHERE scope_id=? FOR UPDATE", Long.class, scope);
+            assertThat(data.update("UPDATE scope_source_policy SET can_acquire=0, retain_fields=JSON_ARRAY(), display_fields=JSON_ARRAY() WHERE scope_id=? AND source_id=202", scope)).isOne();
+        });
+        JsonNode page = send(observer, get(path + "/rows?page=1&size=1"), 200);
+        assertThat(page.required("total").intValue()).isOne();
+        assertThat(page.required("items").get(0).required("rowNumber").intValue()).isEqualTo(3);
+        assertThat(send(observer, get(mapping), 200).toString()).doesNotContain("合成受限职位乙", "合成招聘公告乙");
+        assertDenied(send(actor, multipart(path + "/preview").file(input)
+                .param("revision", ready.required("revision").textValue()), 403), 403);
+        assertDenied(send(actor, submit(ready), 403), 403);
+        assertUnchanged(before);
+    }
+
     private String login(String suffix) {
         String name = "t097_" + scope + "_" + suffix;
         users.update("INSERT INTO user_account (username, password_hash, status) VALUES (?, ?, 'ACTIVE')", name, PASSWORD_HASH);
@@ -318,11 +360,11 @@ class RevokedPermissionTest {
     }
 
     private JsonNode prepareConfirmedUpdate() throws Exception {
-        JsonNode original = send(observer, upload("first"), 201);
+        JsonNode original = generate(observer, "first");
         send(observer, submit(original), 200);
-        JsonNode preview = send(actor, upload("headcountChange"), 201);
+        JsonNode preview = generate(actor, "headcountChange");
         assertThat(preview.required("status").textValue()).isEqualTo("REVIEW_REQUIRED");
-        JsonNode ready = send(actor, confirm(preview.required("id").textValue(), "1"), 200);
+        JsonNode ready = send(actor, confirm(preview.required("id").textValue(), preview.required("revision").textValue()), 200);
         assertThat(ready.required("status").textValue()).isEqualTo("READY");
         return ready;
     }
@@ -397,9 +439,32 @@ class RevokedPermissionTest {
     }
 
     private MockHttpServletRequestBuilder upload(String row) throws Exception {
-        ((ObjectNode) files.required("cases")).putObject("revocation-test").putObject("files").putArray("file").add(row);
+        return multipart(batches()).file(file(row));
+    }
+
+    private MockMultipartFile file(String... rows) throws Exception {
+        ArrayNode names = ((ObjectNode) files.required("cases")).putObject("revocation-test")
+                .putObject("files").putArray("file");
+        for (String row : rows) names.add(row);
         byte[] content = ImportCaseFiles.generate(files, "revocation-test", Format.CSV).get("file");
-        return multipart(batches()).file(new MockMultipartFile("file", "review.csv", "text/csv", content));
+        return new MockMultipartFile("file", "review.csv", "text/csv", content);
+    }
+
+    // Implements: [AC-25] [AC-27] [AC-30]. Follow the same saved mapping and revision as the batch page.
+    private JsonNode generate(String session, String row) throws Exception {
+        JsonNode created = send(session, upload(row), 201);
+        String id = created.required("id").textValue();
+        JsonNode mapping = send(session, get(batches() + "/" + id + "/mapping"), 200);
+        JsonNode saved = send(session, mappingWrite(id, selections(mapping)), 200);
+        return send(session, reupload(row, id, saved.required("revision").textValue()), 200);
+    }
+
+    private MockHttpServletRequestBuilder mappingWrite(String id, ObjectNode body) {
+        return put(batches() + "/" + id + "/mapping").contentType(MediaType.APPLICATION_JSON).content(body.toString());
+    }
+
+    private MockHttpServletRequestBuilder reupload(String row, String id, String revision) throws Exception {
+        return multipart(batches() + "/" + id + "/preview").file(file(row)).param("revision", revision);
     }
 
     private MockHttpServletRequestBuilder submit(JsonNode batch) {

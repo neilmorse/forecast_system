@@ -1,5 +1,7 @@
 package com.yt.data.parse;
 
+import com.yt.data.service.ColumnSelection;
+
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.DateUtil;
@@ -17,6 +19,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 @Component
 public final class ExcelImportParser {
@@ -26,28 +29,41 @@ public final class ExcelImportParser {
     }
 
     public List<ImportRow> parse(InputStream input, int maxDataRows) throws IOException {
+        return read(input, maxDataRows, ImportTemplate::fieldsByColumn);
+    }
+
+    // Implements: [REQ-02] [AC-27]. Supply column selections for the source headers in file order.
+    public List<ImportRow> parse(InputStream input, int maxDataRows,
+                                 Function<List<String>, Map<Integer, String>> selectColumns) throws IOException {
+        return read(input, maxDataRows, headers -> ImportTemplate.selectedFields(headers, selectColumns.apply(headers)));
+    }
+
+    // Implements: [REQ-02] [AC-27]. Read using the identity basis supplied for each source position.
+    public List<ImportRow> parse(InputStream input, int maxDataRows, List<ColumnSelection> choices) throws IOException {
+        return read(input, maxDataRows, headers -> ColumnSelection.selectedFields(headers, choices));
+    }
+
+    private List<ImportRow> read(InputStream input, int maxDataRows,
+                                 Function<List<String>, Map<Integer, String>> selectColumns) throws IOException {
         try (XSSFWorkbook workbook = new XSSFWorkbook(input, false)) {
             if (workbook.getNumberOfSheets() != 1) {
                 throw new ImportTemplateException(1, "Excel 模板须包含一个招聘发布工作表");
             }
             XSSFSheet sheet = workbook.getSheetAt(0);
-            Map<Integer, String> fieldsByColumn = readHeader(sheet.getRow(0));
+            Map<Integer, String> fieldsByColumn = selectColumns.apply(readHeader(sheet.getRow(0)));
             List<ImportRow> rows = new ArrayList<>();
             for (Row row : sheet) {
                 if (row.getRowNum() == 0) {
                     continue;
                 }
                 UploadLimits.checkRow(row.getRowNum() + 1, maxDataRows);
-                Map<String, String> fields = readFields(row, fieldsByColumn);
-                if (!fields.isEmpty()) {
-                    rows.add(new ImportRow(row.getRowNum() + 1, fields));
-                }
+                readRow(row, fieldsByColumn, rows);
             }
             return rows;
         }
     }
 
-    private static Map<Integer, String> readHeader(Row row) {
+    private static List<String> readHeader(Row row) {
         if (row == null) {
             throw new ImportTemplateException(1, "第 1 行缺少表头");
         }
@@ -59,24 +75,31 @@ public final class ExcelImportParser {
             }
             headers.add(cell == null ? null : cell.getStringCellValue());
         }
-        return ImportTemplate.fieldsByColumn(headers);
+        return headers;
     }
 
-    private static Map<String, String> readFields(Row row, Map<Integer, String> fieldsByColumn) {
+    private static void readRow(Row row, Map<Integer, String> fieldsByColumn, List<ImportRow> rows) {
         Map<String, String> fields = new LinkedHashMap<>();
+        boolean hasData = false;
         for (Cell cell : row) {
-            String field = fieldsByColumn.get(cell.getColumnIndex());
+            int sourceIndex = cell.getColumnIndex() + 1;
+            String field = fieldsByColumn.get(sourceIndex);
             String value = readCell((XSSFCell) cell, field);
             if (value.trim().isEmpty()) {
                 continue;
             }
-            if (field == null) {
+            if (!fieldsByColumn.containsKey(sourceIndex)) {
                 throw new ImportTemplateException(row.getRowNum() + 1,
-                        "第 " + (cell.getColumnIndex() + 1) + " 列有数据但缺少表头");
+                        "第 " + sourceIndex + " 列有数据但缺少表头");
             }
-            fields.put(field, value);
+            hasData = true;
+            if (field != null) {
+                fields.put(field, value);
+            }
         }
-        return fields;
+        if (hasData) {
+            rows.add(new ImportRow(row.getRowNum() + 1, fields));
+        }
     }
 
     // Implements: [REQ-02] [AC-02]. Formula and hyperlink targets are never resolved.

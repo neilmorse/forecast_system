@@ -57,7 +57,7 @@ public class ConfirmationController {
             requested.add(new Confirmation(row.intValue(), field.textValue(), basis.textValue()));
         }
         Batch batch = confirmations.replace(jwt, scopeId, batchId, revision, requested);
-        return visibility.find(scopeId, batch.id).map(projected -> dto.toBatch(projected.summary))
+        return visibility.find(scopeId, batch.id, jwt.getSubject()).map(projected -> dto.toBatch(projected.summary))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 }

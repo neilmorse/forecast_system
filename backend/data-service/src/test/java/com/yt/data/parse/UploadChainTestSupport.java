@@ -2,6 +2,9 @@ package com.yt.data.parse;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.yt.data.mapper.ImportDatabaseSnapshot;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -72,12 +75,36 @@ public final class UploadChainTestSupport implements AutoCloseable {
     }
 
     public UploadResponse upload(String filename, byte[] file) throws IOException {
+        return upload(batches(), filename, file);
+    }
+
+    // Implements: [AC-24] [AC-27] [AC-30]. Use the saved revision and the original file at the public ingress.
+    public UploadResponse preview(String path, String revision, String filename, byte[] file) throws IOException {
+        return upload(path + "/preview?revision=" + revision, filename, file);
+    }
+
+    public static ObjectNode selections(JsonNode mapping) {
+        ObjectNode body = JsonNodeFactory.instance.objectNode().put("revision", mapping.required("revision").textValue());
+        ArrayNode columns = body.putArray("columns");
+        mapping.required("columns").forEach(column -> columns.addObject().put("sourceIndex", column.required("sourceIndex").asInt())
+                .set("targetField", column.required("targetField")));
+        return body;
+    }
+
+    public UploadResponse mapAndPreview(JsonNode batch, String filename, byte[] file) throws IOException {
+        String path = batches() + "/" + batch.required("id").textValue();
+        JsonNode mapping = request("GET", path + "/mapping", null).json(200);
+        JsonNode saved = request("PUT", path + "/mapping", selections(mapping)).json(200);
+        return preview(path, saved.required("revision").textValue(), filename, file);
+    }
+
+    private UploadResponse upload(String path, String filename, byte[] file) throws IOException {
         byte[] prefix = partStart(filename);
         byte[] end = ("\r\n--" + BOUNDARY + "--\r\n").getBytes(StandardCharsets.US_ASCII);
         byte[] body = Arrays.copyOf(prefix, prefix.length + file.length + end.length);
         System.arraycopy(file, 0, body, prefix.length, file.length);
         System.arraycopy(end, 0, body, prefix.length + file.length, end.length);
-        return request("POST", batches(), "multipart/form-data; boundary=" + BOUNDARY, body, token);
+        return request("POST", path, "multipart/form-data; boundary=" + BOUNDARY, body, token);
     }
 
     public UploadResponse request(String method, String path, JsonNode body) throws IOException {
@@ -114,6 +141,10 @@ public final class UploadChainTestSupport implements AutoCloseable {
     }
 
     SSLSocket startUpload(long declaredLength, boolean expectContinue) throws IOException {
+        return startUpload(batches(), declaredLength, expectContinue);
+    }
+
+    SSLSocket startUpload(String path, long declaredLength, boolean expectContinue) throws IOException {
         URI origin = URI.create(base);
         SSLSocket socket = (SSLSocket) tls.getSocketFactory().createSocket(origin.getHost(), origin.getPort());
         try {
@@ -121,7 +152,7 @@ public final class UploadChainTestSupport implements AutoCloseable {
             javax.net.ssl.SSLParameters parameters = socket.getSSLParameters();
             parameters.setEndpointIdentificationAlgorithm("HTTPS");
             socket.setSSLParameters(parameters);
-            String headers = "POST " + batches() + " HTTP/1.1\r\nHost: " + origin.getAuthority()
+            String headers = "POST " + path + " HTTP/1.1\r\nHost: " + origin.getAuthority()
                     + "\r\nAuthorization: Bearer " + token + "\r\nContent-Type: multipart/form-data; boundary=" + BOUNDARY
                     + "\r\nContent-Length: " + declaredLength + "\r\nConnection: close\r\n"
                     + (expectContinue ? "Expect: 100-continue\r\n" : "") + "\r\n";
@@ -179,7 +210,7 @@ public final class UploadChainTestSupport implements AutoCloseable {
 
     @Override
     public void close() {
-        for (String table : Arrays.asList("successful_import", "import_field_change", "publication_field_source",
+        for (String table : Arrays.asList("successful_import", "import_column_mapping", "import_field_change", "publication_field_source",
                 "publication_identifier", "publication_source", "import_row", "import_batch", "recruitment_publication",
                 "scope_source_policy", "scope_control")) {
             data.update("DELETE FROM " + table + " WHERE scope_id=?", scope);

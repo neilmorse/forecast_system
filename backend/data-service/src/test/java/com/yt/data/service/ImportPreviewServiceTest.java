@@ -1,6 +1,7 @@
 package com.yt.data.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.yt.data.mapper.ColumnMappingMapper;
 import com.yt.data.mapper.ImportBatchMapper;
 import com.yt.data.mapper.ImportBatchMapper.Batch;
 import com.yt.data.mapper.ImportBatchMapper.Row;
@@ -71,7 +72,8 @@ class ImportPreviewServiceTest {
             sourcePolicy, batches, new ReviewPreview(mock(PublicationIdentityMapper.class), publications,
             publicationQueries, sourcePolicy), new SuccessfulImports(mock(SuccessfulImportMapper.class), batches,
             new ImportBatchVisibility(batches, scopes, sourcePolicy, json, publicationQueries), sourcePolicy), transactions, json,
-            new CsvImportParser(), new ExcelImportParser(), new ImportRowValidator(), new UploadLimits("1MB", "16MB", 10000, 4));
+            new CsvImportParser(), new ExcelImportParser(), new ImportRowValidator(), new UploadLimits("1MB", "16MB", 10000, 4),
+            mock(ColumnMappingMapper.class), mock(ImportBatchVisibility.class));
     private final Jwt jwt = Jwt.withTokenValue("synthetic").header("alg", "RS256").subject("10101").build();
 
     @BeforeEach

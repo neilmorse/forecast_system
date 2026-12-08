@@ -1,0 +1,9 @@
+{
+  "code": "MISSING_REQUIRED_MAPPING",
+  "message": "缺少必要映射",
+  "requestId": "synthetic-request-id",
+  "batchId": "42",
+  "issues": [
+    {"code": "MISSING_REQUIRED_MAPPING", "field": "sourceChannel", "message": "缺少来源渠道映射"}
+  ]
+}

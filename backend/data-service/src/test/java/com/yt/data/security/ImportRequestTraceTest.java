@@ -32,13 +32,13 @@ class ImportRequestTraceTest {
         try (UploadChainTestSupport chain = new UploadChainTestSupport()) {
             byte[] baseline = ImportCaseFiles.generate(ImportCaseFiles.load(), "same-successful-file",
                     ImportCaseFiles.Format.CSV).get("original");
-            JsonNode original = chain.upload("original.csv", baseline).json(201);
+            JsonNode original = chain.mapAndPreview(chain.upload("original.csv", baseline).json(201), "original.csv", baseline).json(200);
             chain.request("POST", chain.batches() + "/" + original.required("id").textValue() + "/submit",
                     json.createObjectNode().set("revision", original.required("revision"))).json(200);
 
             byte[] file = Files.readAllBytes(Paths.get("..", "..", "tests", "fixtures", "imports", "privacy.csv"));
             UploadResponse uploaded = chain.upload(FILENAME, file);
-            JsonNode preview = uploaded.json(201);
+            JsonNode preview = chain.mapAndPreview(uploaded.json(201), FILENAME, file).json(200);
             String id = preview.required("id").textValue();
             String path = chain.batches() + "/" + id;
             JsonNode update = chain.request("GET", path + "/rows" + PAGE, null)
@@ -60,7 +60,7 @@ class ImportRequestTraceTest {
             for (String marker : new String[] {FILENAME, BASIS, "privacy-contact-ac24@example.test", "合成隐私核验技能"}) {
                 assertThat(logs.contains(marker)).as("日志包含合成文件或核验依据标记").isFalse();
             }
-            assertTrace(logs, uploaded.requestId, 201, 204, " batchId=" + id + " rows=2", true);
+            assertTrace(logs, uploaded.requestId, 201, 204, " batchId=" + id + " rows=0", true);
             assertTrace(logs, confirmed.requestId, 200, 204, " batchId=" + id + " rows=2", false);
             assertTrace(logs, denied.requestId, 403, 403, " batchId=- rows=-", false);
         }

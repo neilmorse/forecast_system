@@ -20,5 +20,16 @@
       "confirmedBy": "10101",
       "confirmedAt": "2026-11-26T02:00:00Z"
     }
+  },
+  "rebuiltRow": {
+    "rowNumber": 2, "action": "UPDATE", "publicationId": "9007199254740993",
+    "fields": {"headcount": "9007199254740997", "education": "本科"},
+    "sources": [{"sourceChannel": "合成招聘公告甲", "provenance": "合成人数勘误"}],
+    "changes": [
+      {"field": "education", "previousValue": null, "proposedValue": "本科",
+       "confirmation": {"basis": "核对学历要求", "confirmedBy": "10101", "confirmedAt": "2026-11-26T02:00:00Z"}},
+      {"field": "headcount", "previousValue": "9007199254740993", "proposedValue": "9007199254740997", "confirmation": null}
+    ],
+    "missingAnalysisFields": [], "warnings": [], "issues": []
   }
 }

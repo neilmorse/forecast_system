@@ -152,7 +152,8 @@ public class AuthorizationClient implements HealthIndicator {
         return store;
     }
 
+    // Implements: [REQ-01] [REQ-02] [AC-25] [AC-27]
     public enum Action {
-        UPLOAD, PREVIEW, CONFIRM, SUBMIT, QUERY_RESULT
+        UPLOAD, PREVIEW, CONFIRM, SUBMIT, QUERY_RESULT, DOWNLOAD_TEMPLATE, READ_MAPPING, SAVE_MAPPING
     }
 }

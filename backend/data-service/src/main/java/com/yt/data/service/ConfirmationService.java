@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Objects;
 
 import static com.yt.data.security.AuthorizationClient.Action.CONFIRM;
 import static com.yt.data.service.ImportPreviewService.importTransaction;
@@ -61,7 +62,7 @@ public class ConfirmationService {
             authorization.check(jwt, Long.toString(scopeId), CONFIRM);
             Batch batch = locked.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
             Map<Long, DisplayPolicy> policies = visibility.policies(scopeId);
-            visibility.project(batch, policies).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+            visibility.project(batch, policies, jwt.getSubject()).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
             if (batch.revision != revision) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "BATCH_REVISION_CONFLICT");
             }
@@ -69,6 +70,11 @@ public class ConfirmationService {
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "导入批次不可核验");
             }
             List<FieldChange> changes = batches.findChanges(scopeId, batchId);
+            // Implements: [AC-21] [AC-25] [AC-30]. Replacement includes fields omitted from the request.
+            if (changes.stream().anyMatch(change -> !sourcePolicy.canConfirm(change, policies)
+                    || !sourcePolicy.canCheckEvidence(change, policies))) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "来源用途不允许核验");
+            }
             Map<FieldChange, String> accepted = new LinkedHashMap<>();
             for (Confirmation request : requested) {
                 FieldChange change = changes.stream().filter(value -> value.rowNumber == request.rowNumber
@@ -79,19 +85,21 @@ public class ConfirmationService {
                         || accepted.putIfAbsent(change, request.basis.trim()) != null) {
                     throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "核验依据为空或字段重复");
                 }
-                if (!sourcePolicy.canConfirm(change, policies)) {
-                    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "来源用途不允许核验");
-                }
             }
             long confirmedBy = userId(jwt);
             LocalDateTime confirmedAt = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
-            confirmations.clear(scopeId, batchId);
-            accepted.forEach((change, basis) -> requireOne(confirmations.confirm(scopeId, batchId, change.rowNumber,
-                    change.field, basis, confirmedBy, confirmedAt), "保存字段核验依据"));
+            for (FieldChange change : changes) {
+                String basis = accepted.get(change);
+                if (!Objects.equals(basis, change.basis)) {
+                    requireOne(confirmations.confirm(scopeId, batchId, change.rowNumber, change.field, basis,
+                            basis == null ? null : confirmedBy, basis == null ? null : confirmedAt), "保存字段核验依据");
+                }
+            }
             String nextStatus = accepted.size() == changes.size() ? "READY" : "REVIEW_REQUIRED";
-            requireOne(confirmations.revise(scopeId, batchId, revision, nextStatus), "递增核验批次修订号");
+            requireOne(confirmations.revise(scopeId, batchId, revision, nextStatus, confirmedAt), "递增核验批次修订号");
             batch.revision++;
             batch.status = nextStatus;
+            batch.processedAt = confirmedAt;
             return batch;
         });
     }

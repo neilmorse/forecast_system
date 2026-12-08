@@ -2,6 +2,7 @@ package com.yt.data.service;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.yt.data.mapper.ImportBatchMapper.Batch;
+import com.yt.data.mapper.ImportBatchMapper.FieldChange;
 import com.yt.data.parse.ImportCaseFiles.Format;
 import com.yt.data.service.ConfirmationService.Confirmation;
 import org.junit.jupiter.api.BeforeEach;
@@ -11,12 +12,14 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 
 import static com.yt.data.security.AuthorizationClient.Action.CONFIRM;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -93,6 +96,36 @@ class ConfirmationServiceTest extends ReviewServiceTestSupport {
         assertStatus(HttpStatus.FORBIDDEN, () -> confirmations.replace(jwt, scope, preview.id, 1,
                 Collections.singletonList(new Confirmation(2, "headcount", "不可见"))));
         assertThat(batches.findBatch(scope, preview.id)).get().extracting(batch -> batch.revision).isEqualTo(1L);
+    }
+
+    // Implements: [AC-21] [AC-25] [AC-30]
+    @Test
+    @DisplayName("AC-25 整组替换须核对全部差异的权限，拒绝后原依据、状态及修订号保持原值")
+    void requiresPermissionForTheEntireReplacement() {
+        Confirmation education = new Confirmation(2, "education", "核对学历");
+        confirmations.replace(jwt, scope, preview.id, 1, Collections.singletonList(education));
+        List<FieldChange> before = batches.findChanges(scope, preview.id);
+        jdbc.update("UPDATE scope_source_policy SET display_fields=JSON_REMOVE(display_fields, "
+                + "JSON_UNQUOTE(JSON_SEARCH(display_fields,'one','education'))) WHERE scope_id=? AND source_id=201", scope);
+        assertStatus(HttpStatus.FORBIDDEN, () -> confirmations.replace(jwt, scope, preview.id, 2,
+                Collections.singletonList(new Confirmation(2, "headcount", "核对人数"))));
+        assertThat(batches.findChanges(scope, preview.id)).usingRecursiveComparison().isEqualTo(before);
+        assertThat(batches.findBatch(scope, preview.id)).get().extracting(b -> b.revision, b -> b.status)
+                .containsExactly(2L, "REVIEW_REQUIRED");
+    }
+
+    // Implements: [AC-21] [AC-30]
+    @Test
+    @DisplayName("AC-21/30 补齐其余差异后可查沿用的原核验人及依据")
+    void completingAnotherFieldPreservesOriginalConfirmation() {
+        Confirmation count = new Confirmation(2, "headcount", "核对人数");
+        confirmations.replace(jwt, scope, preview.id, 1, Collections.singletonList(count));
+        Jwt colleague = Jwt
+                .withTokenValue("synthetic").header("alg", "RS256").subject("10102").build();
+        confirmations.replace(colleague, scope, preview.id, 2,
+                Arrays.asList(count, new Confirmation(2, "education", "核对学历")));
+        assertThat(batches.findChanges(scope, preview.id)).extracting(c -> c.confirmedBy)
+                .containsExactly(10102L, 10101L);
     }
 
     private static void assertStatus(HttpStatus status, Runnable action) {

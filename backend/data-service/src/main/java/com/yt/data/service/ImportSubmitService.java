@@ -52,6 +52,7 @@ import static com.yt.data.service.PublicationMatcher.normalizeIdentifier;
 
 @Service
 public class ImportSubmitService {
+    public static final String PREVIEW_REQUIRED = "PREVIEW_REQUIRED";
     public static final String PREVIEW_STALE = "PREVIEW_STALE";
     public static final String BATCH_REVISION_CONFLICT = "BATCH_REVISION_CONFLICT";
 
@@ -91,6 +92,17 @@ public class ImportSubmitService {
             Optional<Batch> locked = batches.lockBatch(scopeId, batchId);
             authorization.check(jwt, Long.toString(scopeId), SUBMIT);
             Batch batch = locked.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "导入批次不可用"));
+            if ("MAPPING_REQUIRED".equals(batch.status) || "PENDING_VALIDATION".equals(batch.status)) {
+                if (batch.uploadedBy != ImportPreviewService.userId(jwt)) {
+                    throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+                }
+                Optional<ImportBatchResult> original = successful.find(scopeId, batch.fileDigest);
+                if (original.isPresent()) {
+                    return original;
+                }
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        revision == batch.revision ? PREVIEW_REQUIRED : BATCH_REVISION_CONFLICT);
+            }
             List<Row> rows = batches.findRows(scopeId, batch.id);
             Map<Long, DisplayPolicy> policies = visibility.policies(scopeId);
             visibility.project(batch, rows, policies)
@@ -110,7 +122,8 @@ public class ImportSubmitService {
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "导入批次不可提交");
             }
             List<FieldChange> changes = batches.findChanges(scopeId, batchId);
-            if (changes.stream().anyMatch(change -> !sourcePolicy.canConfirm(change, policies))) {
+            if (changes.stream().anyMatch(change -> !sourcePolicy.canConfirm(change, policies)
+                    || (change.confirmedBy != null && !sourcePolicy.canCheckEvidence(change, policies)))) {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN, "来源用途不允许核验");
             }
             List<FieldChange> unconfirmed = changes.stream().filter(change -> change.confirmedBy == null).collect(Collectors.toList());
@@ -134,6 +147,7 @@ public class ImportSubmitService {
             successful.record(batch);
             batch.status = "COMMITTED";
             batch.completedAt = completedAt;
+            batch.processedAt = completedAt;
             return Optional.of(new ImportBatchResult(batch, inserts, 0));
         });
         // The rejection is queryable before the conflict is reported.
@@ -180,6 +194,7 @@ public class ImportSubmitService {
 
     private void rejectBatch(Batch batch) {
         batch.completedAt = nowUtc();
+        batch.processedAt = batch.completedAt;
         requireOne(batches.rejectBatch(batch), "退回导入批次");
         batch.status = "REJECTED";
     }
@@ -299,6 +314,8 @@ public class ImportSubmitService {
         publication.publishedOn = publishedOn == null ? null : LocalDate.parse(publishedOn);
         publication.headcount = fields.get("headcount");
         publication.region = fields.get("region");
+        publication.workCity = fields.get("workCity");
+        publication.industryCategory = fields.get("industryCategory");
         publication.education = fields.get("education");
         publication.experience = fields.get("experience");
         publication.salary = fields.get("salary");

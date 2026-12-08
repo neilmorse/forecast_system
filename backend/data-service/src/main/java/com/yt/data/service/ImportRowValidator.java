@@ -2,23 +2,27 @@ package com.yt.data.service;
 
 import com.yt.data.parse.ImportRow;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 @Component
 public final class ImportRowValidator {
     private static final String INVALID_FIELD = "INVALID_FIELD";
+    private static final String MISSING_REQUIRED_MAPPING = "MISSING_REQUIRED_MAPPING";
     private static final String MISSING_PROVENANCE = "MISSING_PROVENANCE";
     private static final String OBTAINED_AT = "obtainedAt";
     private static final String PUBLISHED_ON = "publishedOn";
@@ -26,6 +30,28 @@ public final class ImportRowValidator {
     private static final String ORIGINAL_URL = "originalUrl";
     private static final String PROVENANCE = "provenance";
     private static final Pattern POSITIVE_HEADCOUNT = Pattern.compile("0*([1-9][0-9]*)");
+
+    // Implements: [REQ-02] [AC-18] [AC-28]. Validate the file mapping before its logical rows.
+    public List<Validation> validateMappedRows(Collection<String> targets, List<ImportRow> rows) {
+        List<Issue> missing = requiredFieldIssues(targets, null);
+        if (!missing.isEmpty()) {
+            throw new MissingRequiredMapping(missing);
+        }
+        List<Validation> results = new ArrayList<>(rows.size());
+        for (ImportRow row : rows) {
+            results.add(validate(row));
+        }
+        return results;
+    }
+
+    public static final class MissingRequiredMapping extends RuntimeException {
+        public final List<Issue> issues;
+
+        private MissingRequiredMapping(List<Issue> issues) {
+            super("缺少必要映射");
+            this.issues = Collections.unmodifiableList(issues);
+        }
+    }
 
     // Implements: [REQ-02] [AC-02] [AC-18]
     public Validation validate(ImportRow row) {
@@ -37,28 +63,37 @@ public final class ImportRowValidator {
             }
         });
 
-        List<Issue> issues = new ArrayList<>();
-        requireField(issues, rowNumber, fields, "companyName", "企业名称");
-        requireField(issues, rowNumber, fields, "jobTitle", "岗位名称");
-        requireField(issues, rowNumber, fields, "sourceChannel", "来源渠道");
-        requireField(issues, rowNumber, fields, OBTAINED_AT, "取得时间");
-        if (!fields.containsKey(ORIGINAL_URL) && !fields.containsKey(PROVENANCE)) {
-            issues.add(new Issue(rowNumber, MISSING_PROVENANCE, Arrays.asList(ORIGINAL_URL, PROVENANCE),
-                    "至少填写原始链接或出处之一"));
+        // Implements: [AC-27] [AC-29]. The synthetic region does not identify a work city.
+        if ("华东".equals(StringUtils.trimWhitespace(fields.get("workCity")))) {
+            fields.remove("workCity");
         }
+        List<Issue> issues = requiredFieldIssues(fields.keySet(), rowNumber);
         validateHeadcount(issues, rowNumber, fields);
         validateDates(issues, rowNumber, fields);
 
-        Optional<ImportRow> validRow = issues.isEmpty()
-                ? Optional.of(new ImportRow(rowNumber, fields))
-                : Optional.empty();
-        return new Validation(validRow, issues);
+        return new Validation(new ImportRow(rowNumber, fields), issues);
     }
 
-    private static void requireField(List<Issue> issues, int rowNumber, Map<String, String> fields, String field,
-                                     String label) {
-        if (!fields.containsKey(field)) {
-            issues.add(invalidField(rowNumber, field, label + "必填"));
+    // Implements: [AC-18] [AC-28]. The same requirements apply to the mapping and each row.
+    private static List<Issue> requiredFieldIssues(Collection<String> present, Integer rowNumber) {
+        List<Issue> issues = new ArrayList<>();
+        requireField(issues, rowNumber, present, "companyName", "企业名称");
+        requireField(issues, rowNumber, present, "jobTitle", "岗位名称");
+        requireField(issues, rowNumber, present, "sourceChannel", "来源渠道");
+        requireField(issues, rowNumber, present, OBTAINED_AT, "取得时间");
+        if (!present.contains(ORIGINAL_URL) && !present.contains(PROVENANCE)) {
+            issues.add(new Issue(rowNumber, rowNumber == null ? MISSING_REQUIRED_MAPPING : MISSING_PROVENANCE,
+                    Arrays.asList(ORIGINAL_URL, PROVENANCE), rowNumber == null
+                    ? "至少映射原始链接或出处之一" : "至少填写原始链接或出处之一"));
+        }
+        return issues;
+    }
+
+    private static void requireField(List<Issue> issues, Integer rowNumber, Collection<String> present,
+                                     String field, String label) {
+        if (!present.contains(field)) {
+            issues.add(new Issue(rowNumber, rowNumber == null ? MISSING_REQUIRED_MAPPING : INVALID_FIELD,
+                    Collections.singletonList(field), rowNumber == null ? "缺少" + label + "映射" : label + "必填"));
         }
     }
 
@@ -112,16 +147,21 @@ public final class ImportRowValidator {
     }
 
     public static final class Validation {
-        private final Optional<ImportRow> validRow;
+        private final ImportRow normalizedRow;
         private final List<Issue> issues;
 
-        private Validation(Optional<ImportRow> validRow, List<Issue> issues) {
-            this.validRow = validRow;
+        private Validation(ImportRow normalizedRow, List<Issue> issues) {
+            this.normalizedRow = normalizedRow;
             this.issues = Collections.unmodifiableList(issues);
         }
 
         public Optional<ImportRow> getValidRow() {
-            return validRow;
+            return issues.isEmpty() ? Optional.of(normalizedRow) : Optional.empty();
+        }
+
+        // Implements: [AC-29]. An invalid supplied value remains a row error, not a missing field.
+        List<String> missingAnalysisFields(Set<String> retained, Set<String> displayed) {
+            return normalizedRow.missingAnalysisFields(retained, displayed);
         }
 
         public List<Issue> getIssues() {
@@ -130,19 +170,19 @@ public final class ImportRowValidator {
     }
 
     public static final class Issue {
-        private final int rowNumber;
+        private final Integer rowNumber;
         private final String code;
         private final List<String> fields;
         private final String message;
 
-        private Issue(int rowNumber, String code, List<String> fields, String message) {
+        private Issue(Integer rowNumber, String code, List<String> fields, String message) {
             this.rowNumber = rowNumber;
             this.code = code;
             this.fields = Collections.unmodifiableList(fields);
             this.message = message;
         }
 
-        public int getRowNumber() {
+        public Integer getRowNumber() {
             return rowNumber;
         }
 

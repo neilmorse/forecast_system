@@ -1,0 +1,12 @@
+{
+  "batchId": "42",
+  "revision": "1",
+  "columns": [
+    {"sourceIndex": 1, "sourceName": "来源渠道", "targetField": "sourceChannel", "matchMethod": "SAME_NAME", "confirmed": false, "sampleValues": ["合成岗位证据来源"]},
+    {"sourceIndex": 2, "sourceName": "岗位描述", "targetField": "descriptionExcerpt", "matchMethod": "SAME_NAME", "confirmed": false, "sampleValues": ["统计分析"]},
+    {"sourceIndex": 3, "sourceName": "薪资", "targetField": "salary", "matchMethod": "SAME_NAME", "confirmed": false, "sampleValues": []},
+    {"sourceIndex": 4, "sourceName": "地点", "targetField": null, "matchMethod": "UNMATCHED", "confirmed": false, "sampleValues": []},
+    {"sourceIndex": 5, "sourceName": "地点", "targetField": null, "matchMethod": "UNMATCHED", "confirmed": false, "sampleValues": []},
+    {"sourceIndex": 6, "sourceName": null, "targetField": null, "matchMethod": "UNMATCHED", "confirmed": false, "sampleValues": []}
+  ]
+}

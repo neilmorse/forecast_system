@@ -1,6 +1,7 @@
 package com.yt.data.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.yt.data.mapper.ColumnMappingMapper;
 import com.yt.data.mapper.ImportBatchMapper;
 import com.yt.data.mapper.ImportBatchMapper.Batch;
 import com.yt.data.mapper.ImportDatabaseTestConfiguration;
@@ -56,6 +57,7 @@ import static org.mockito.Mockito.mock;
 class ImportSubmitServiceTest {
     @Autowired private DataSource database;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private ColumnMappingMapper mappings;
     @Autowired private ImportBatchMapper batches;
     @Autowired private PublicationMapper publications;
     @Autowired private PublicationIdentityMapper identities;
@@ -87,7 +89,8 @@ class ImportSubmitServiceTest {
         ReviewPreview review = new ReviewPreview(identities, publications, publicationQueries, sourcePolicy);
         previews = new ImportPreviewService(authorization, scopes, sourcePolicy, batches,
                 review, successful, transactions, json,
-                new CsvImportParser(), new ExcelImportParser(), new ImportRowValidator(), new UploadLimits("1MB", "16MB", 10000, 4));
+                new CsvImportParser(), new ExcelImportParser(), new ImportRowValidator(), new UploadLimits("1MB", "16MB", 10000, 4),
+                mappings, visibility);
         submissions = new ImportSubmitService(authorization, scopes, sourcePolicy, batches, publications,
                 identities, transactions, visibility, successful, review, json);
     }

@@ -27,6 +27,18 @@ class ReviewedSubmitTest extends ReviewServiceTestSupport {
     @Autowired ConfirmationService confirmations;
     @Autowired PublicationQueryService publicationQueries;
 
+    // Implements: [REQ-02] [AC-02] [AC-29]
+    @ParameterizedTest(name = "AC-29 {0} 新记录缺少全部四个分析字段，整批仍可提交")
+    @EnumSource(Format.class)
+    void commitsNewPublicationWithoutAnalysisFields(Format format) throws Exception {
+        Batch ready = preview(scope, fileOf(format, "first"), format);
+        assertThat(ready.status).isEqualTo("READY");
+        assertThat(commit(ready).status).isEqualTo("COMMITTED");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM recruitment_publication WHERE scope_id=? "
+                + "AND work_city IS NULL AND industry_category IS NULL AND skill_requirements IS NULL "
+                + "AND published_on IS NULL", Integer.class, scope)).isOne();
+    }
+
     // Verifies: [AC-19] [AC-20] [AC-21] [INV-07].
     @ParameterizedTest(name = "AC-19/20/21 {0} 混合提交新增、跳过、核验更新，空白学历保留旧值")
     @EnumSource(Format.class)

@@ -35,9 +35,11 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -47,6 +49,7 @@ import org.springframework.util.StreamUtils;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
@@ -77,6 +80,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -107,6 +111,12 @@ class AuthorizationClientTest {
 
     @Autowired
     private MockMvc mvc;
+
+    @Autowired
+    private AuthorizationClient authorizations;
+
+    @Autowired
+    private JwtDecoder decoder;
 
     @DynamicPropertySource
     static void configureAuthorization(DynamicPropertyRegistry properties) throws Exception {
@@ -172,13 +182,37 @@ class AuthorizationClientTest {
         mvc.perform(post(SUBMIT).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
                 .andExpect(status().isNoContent());
 
+        assertAuthorizationRequest(token, "101", "SUBMIT");
+        assertThat(SUBMISSIONS.get()).isOne();
+    }
+
+    // Implements: [REQ-01] [REQ-02] [AC-25] [AC-27] each import step needs a current mTLS authorization.
+    @ParameterizedTest(name = "AC-25/27 {0} 携带原 JWT 和范围，撤权后再次核权并拒绝")
+    @ValueSource(strings = {"DOWNLOAD_TEMPLATE", "UPLOAD", "READ_MAPPING", "SAVE_MAPPING",
+            "PREVIEW", "CONFIRM", "SUBMIT", "QUERY_RESULT"})
+    void checksEachActionAgainAfterTheGrantIsWithdrawn(String action) throws Exception {
+        assertThat(AuthorizationClient.Action.values()).as("可经双向 TLS 请求的导入授权动作")
+                .extracting(AuthorizationClient.Action::name).contains(action);
+        AuthorizationClient.Action operation = AuthorizationClient.Action.valueOf(action);
+        String token = jwt("valid");
+        Jwt subject = decoder.decode(token);
+        authorizations.check(subject, "102", operation);
+        assertAuthorizationRequest(token, "102", action);
+
+        authorizationResponse = "403";
+        assertThatThrownBy(() -> authorizations.check(subject, "102", operation))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        rejection -> assertThat(rejection.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+        assertAuthorizationRequest(token, "102", action);
+    }
+
+    private static void assertAuthorizationRequest(String token, String scope, String action) throws IOException {
         AuthorizationRequest request = onlyAuthorizationRequest();
         assertThat(request.method).isEqualTo("POST");
         assertThat(request.path).isEqualTo(INTERNAL_CHECK);
         assertThat(request.service).isEqualTo("CN=data-service");
         assertThat(request.authorization).isEqualTo("Bearer " + token);
-        assertThat(JSON.readTree(request.body)).isEqualTo(JSON.readTree("{\"scopeId\":\"101\",\"action\":\"SUBMIT\"}"));
-        assertThat(SUBMISSIONS.get()).isOne();
+        assertThat(JSON.readTree(request.body)).isEqualTo(JSON.createObjectNode().put("scopeId", scope).put("action", action));
     }
 
     // Implements: [AC-25] [ARCH-09]. Keep the same request ID for the mTLS call and its public error.
@@ -357,6 +391,8 @@ class AuthorizationClientTest {
                 beans.removeBeanDefinition("serviceRegistration");
                 beans.removeBeanDefinition("importWriteController");
                 beans.removeBeanDefinition("importQueryController");
+                beans.removeBeanDefinition("mappingController");
+                beans.removeBeanDefinition("mappingService");
                 beans.removeBeanDefinition("importBatchVisibility");
                 beans.removeBeanDefinition("importQueryService");
                 beans.removeBeanDefinition("publicationController");
