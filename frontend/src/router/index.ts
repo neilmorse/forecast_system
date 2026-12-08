@@ -29,6 +29,10 @@ export function createAppRouter(pinia: Pinia, history: RouterHistory = createWeb
       { path: '/', redirect: { name: 'login' } },
       { path: '/login', name: 'login', component: () => import('../pages/LoginPage.vue') },
       {
+        path: '/prototype/talent', name: 'talent-workspace',
+        component: () => import('../pages/talent/TalentWorkspace.vue'),
+      },
+      {
         path: `${scopePath}/imports`, name: 'import-batches',
         component: () => import('../pages/ImportListPage.vue'), meta: { requiresSession: true },
       },

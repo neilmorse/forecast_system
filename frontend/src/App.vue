@@ -18,9 +18,11 @@ watch([() => session.isAuthenticated, currentScope], async ([authenticated, scop
 </script>
 
 <template>
-  <div>
+  <RouterView v-if="route.name === 'talent-workspace'" />
+  <div v-else>
     <header class="site-header">
       <RouterLink :to="{ name: 'login' }" class="brand">人才智库系统</RouterLink>
+      <RouterLink v-if="route.name === 'login'" :to="{ name: 'talent-workspace' }">产业人才智库演示</RouterLink>
       <div v-if="currentScope" class="scope">
         <span>{{ currentScope.label }}</span>
         <RouterLink :to="{ name: 'login' }">切换授权范围</RouterLink>
