@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.yt.data.mapper.PublicationMapper">
+    <!-- AC-02/24/25. Use the same visibility predicate for total and page boundaries. -->
+    <sql id="visiblePublications">
+        FROM recruitment_publication p
+        WHERE p.scope_id = #{scopeId} AND EXISTS (
+            SELECT 1
+            FROM publication_source e
+            JOIN import_batch b ON b.scope_id = e.scope_id AND b.id = e.batch_id AND b.status = 'COMMITTED'
+            JOIN scope_source_policy policy ON policy.scope_id = e.scope_id AND policy.source_id = e.source_id
+            JOIN JSON_TABLE(policy.display_fields, '$[*]' COLUMNS (
+                field_code VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin PATH '$'
+            )) allowed ON TRUE
+            WHERE e.scope_id = p.scope_id AND e.publication_id = p.id AND (
+                allowed.field_code IN ('sourceChannel', 'obtainedAt')
+                OR (allowed.field_code = 'sourcePublicationNumber' AND e.source_publication_number IS NOT NULL)
+                OR (allowed.field_code = 'originalUrl' AND e.original_url IS NOT NULL)
+                OR (allowed.field_code = 'provenance' AND e.provenance IS NOT NULL)
+                OR (
+                    CASE allowed.field_code
+                        WHEN 'companyName' THEN TRUE
+                        WHEN 'jobTitle' THEN TRUE
+                        WHEN 'publishedOn' THEN TRUE
+                        WHEN 'headcount' THEN TRUE
+                        WHEN 'region' THEN p.region IS NOT NULL
+                        WHEN 'workCity' THEN p.work_city IS NOT NULL
+                        WHEN 'industryCategory' THEN p.industry_category IS NOT NULL
+                        WHEN 'education' THEN p.education IS NOT NULL
+                        WHEN 'experience' THEN p.experience IS NOT NULL
+                        WHEN 'salary' THEN p.salary IS NOT NULL
+                        WHEN 'descriptionExcerpt' THEN p.description_excerpt IS NOT NULL
+                        WHEN 'skillRequirements' THEN p.skill_requirements IS NOT NULL
+                        WHEN 'toolRequirements' THEN p.tool_requirements IS NOT NULL
+                        WHEN 'engineeringCapabilities' THEN p.engineering_capabilities IS NOT NULL
+                        ELSE FALSE
+                    END
+                    AND e.id = COALESCE(
+                        (SELECT fs.evidence_id FROM publication_field_source fs
+                         WHERE fs.scope_id = p.scope_id AND fs.publication_id = p.id AND fs.field_code = allowed.field_code),
+                        (SELECT MIN(original.id) FROM publication_source original
+                         JOIN import_batch committed ON committed.scope_id = original.scope_id
+                             AND committed.id = original.batch_id AND committed.status = 'COMMITTED'
+                         WHERE original.scope_id = p.scope_id AND original.publication_id = p.id)
+                    )
+                )
+            )
+        )
+    </sql>
+
+    <select id="countVisible" resultType="long">
+        SELECT COUNT(*) <include refid="visiblePublications"/>
+    </select>
+
+    <select id="findVisibleIds" resultType="long">
+        SELECT p.id <include refid="visiblePublications"/>
+        ORDER BY p.effective_at DESC, p.id DESC LIMIT #{size} OFFSET #{offset}
+    </select>
+</mapper>

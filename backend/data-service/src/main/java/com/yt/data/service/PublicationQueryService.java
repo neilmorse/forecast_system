@@ -2,6 +2,7 @@ package com.yt.data.service;
 
 import com.yt.data.mapper.PublicationMapper;
 import com.yt.data.mapper.PublicationMapper.Evidence;
+import com.yt.data.mapper.PublicationMapper.FieldSource;
 import com.yt.data.mapper.PublicationMapper.Publication;
 import com.yt.data.mapper.SourcePolicyMapper;
 import com.yt.data.mapper.SourcePolicyMapper.DisplayPolicy;
@@ -10,14 +11,13 @@ import com.yt.data.service.ImportQueryService.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,18 +44,30 @@ public class PublicationQueryService {
     }
 
     // Implements: [REQ-01] [REQ-02] [AC-02] [AC-24] [AC-25]
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Page<PublicationProjection> list(Jwt jwt, long scopeId, int page, int size) {
         ImportQueryService.requirePage(page, size);
         authorization.check(jwt, Long.toString(scopeId), QUERY_RESULT);
         Map<Long, DisplayPolicy> allowed = policies(scopeId);
-        List<PublicationProjection> visible = new ArrayList<>();
-        for (Publication publication : publications.findPublications(scopeId)) {
-            project(publication, allowed).ifPresent(visible::add);
+        // Validate configured codes before SQL uses them to exclude publications.
+        allowed.values().forEach(policy -> sourcePolicy.displayFields(policy.sourceId, policy.displayFields));
+        long total = publications.countVisible(scopeId);
+        long offset = (page - 1L) * size;
+        if (offset >= total) {
+            return new Page<>(Collections.emptyList(), page, size, total);
         }
-        visible.sort(Comparator.comparing((PublicationProjection value) -> value.effectiveAt)
-                .thenComparingLong(value -> value.id).reversed());
-        return ImportQueryService.page(visible, page, size);
+        List<Long> ids = publications.findVisibleIds(scopeId, offset, size);
+        Map<Long, List<Evidence>> evidence = publications.findPageEvidence(scopeId, ids).stream()
+                .collect(Collectors.groupingBy(item -> item.publicationId));
+        Map<Long, List<FieldSource>> sources = publications.findPageFieldSources(scopeId, ids).stream()
+                .collect(Collectors.groupingBy(item -> item.publicationId));
+        List<PublicationProjection> items = new ArrayList<>();
+        for (Publication publication : publications.findPagePublications(scopeId, ids)) {
+            items.add(project(publication, allowed, evidence.getOrDefault(publication.id, Collections.emptyList()),
+                    sources.getOrDefault(publication.id, Collections.emptyList()))
+                    .orElseThrow(() -> new IllegalStateException("分页可见性与招聘发布投影不一致")));
+        }
+        return new Page<>(items, page, size, total);
     }
 
     // Implements: [REQ-01] [REQ-02] [AC-02] [AC-24] [AC-25]
@@ -77,7 +89,12 @@ public class PublicationQueryService {
     }
 
     Optional<PublicationProjection> project(Publication publication, Map<Long, DisplayPolicy> policies) {
-        List<Evidence> evidence = publications.findEffectiveEvidence(publication.scopeId, publication.id);
+        return project(publication, policies, publications.findEffectiveEvidence(publication.scopeId, publication.id),
+                publications.findFieldSources(publication.scopeId, publication.id));
+    }
+
+    private Optional<PublicationProjection> project(Publication publication, Map<Long, DisplayPolicy> policies,
+                                                    List<Evidence> evidence, List<FieldSource> fieldSources) {
         if (evidence.isEmpty()) {
             return Optional.empty();
         }
@@ -96,7 +113,7 @@ public class PublicationQueryService {
             }
         }
         // Implements: [AC-21] [AC-24] [INV-01]. M1 fields without an association retain their original evidence.
-        Map<String, Long> fieldEvidence = publications.findFieldSources(publication.scopeId, publication.id).stream()
+        Map<String, Long> fieldEvidence = fieldSources.stream()
                 .collect(Collectors.toMap(source -> source.field, source -> source.evidenceId));
         Map<String, String> fields = new LinkedHashMap<>();
         publicationFields(publication).forEach((field, value) -> {
@@ -107,7 +124,7 @@ public class PublicationQueryService {
             }
         });
         return fields.isEmpty() && sources.isEmpty() ? Optional.empty()
-                : Optional.of(new PublicationProjection(publication.id, publication.effectiveAt, fields, sources));
+                : Optional.of(new PublicationProjection(publication.id, fields, sources));
     }
 
     static Map<String, String> publicationFields(Publication p) {
@@ -141,14 +158,12 @@ public class PublicationQueryService {
 
     public static final class PublicationProjection {
         public final long id;
-        private final LocalDateTime effectiveAt;
         public final Map<String, String> fields;
         public final List<Map<String, String>> sources;
 
-        private PublicationProjection(long id, LocalDateTime effectiveAt, Map<String, String> fields,
+        private PublicationProjection(long id, Map<String, String> fields,
                                       List<Map<String, String>> sources) {
             this.id = id;
-            this.effectiveAt = effectiveAt;
             this.fields = fields;
             this.sources = sources;
         }

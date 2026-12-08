@@ -14,6 +14,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -97,6 +98,66 @@ class PublicationControllerTest extends ImportApiTestSupport {
         JsonNode error = body(mvc.perform(get(url(scopeId) + query).with(jwt()))
                 .andExpect(status().isBadRequest()).andReturn());
         assertThat(error.path("code").textValue()).isEqualTo("BAD_REQUEST");
+    }
+
+    @Test
+    @DisplayName("AC-24/25 仅字段可见时分页按字段出处过滤，历史字段取首条已生效证据")
+    void pagesUsingCurrentAndLegacyFieldSources() throws Exception {
+        jdbc.update("UPDATE scope_source_policy SET display_fields=IF(source_id=201,JSON_ARRAY('salary'),JSON_ARRAY()) "
+                + "WHERE scope_id=?", scopeId);
+        long legacy = seed(TIME, 201, "COMMITTED", null);
+        long updated = seed(TIME.plusHours(1), 201, "COMMITTED", null);
+        long second = seed(TIME.plusHours(2), 203, "COMMITTED", null);
+        jdbc.update("UPDATE publication_source SET publication_id=? WHERE scope_id=? AND publication_id=?", updated, scopeId, second);
+        long evidence = jdbc.queryForObject("SELECT id FROM publication_source WHERE scope_id=? AND publication_id=? AND source_id=203",
+                Long.class, scopeId, updated);
+        publications.saveFieldSource(scopeId, updated, "salary", evidence);
+        JsonNode page = body(mvc.perform(get(url(scopeId)).param("page", "1").param("size", "1").with(jwt()))
+                .andExpect(status().isOk()).andReturn());
+        assertThat(page.required("total").intValue()).isEqualTo(1);
+        assertThat(page.at("/items/0/id").textValue()).isEqualTo(Long.toString(legacy));
+        assertThat(page.at("/items/0/fields/salary").textValue()).isEqualTo("受限薪资");
+        assertThat(page.at("/items/0/sources")).isEmpty();
+        JsonNode beyond = body(mvc.perform(get(url(scopeId)).param("page", "2").param("size", "1").with(jwt()))
+                .andExpect(status().isOk()).andReturn());
+        assertThat(beyond.required("items")).isEmpty();
+        assertThat(beyond.required("total").intValue()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("AC-24 发布列表显式报告无效的来源字段策略")
+    void invalidPolicyFailsEvenWhenNoFieldWouldBeVisible() throws Exception {
+        seed(TIME, 201, "COMMITTED", null);
+        jdbc.update("UPDATE scope_source_policy SET display_fields=JSON_ARRAY('invalidField') WHERE scope_id=? AND source_id=201",
+                scopeId);
+        mvc.perform(get(url(scopeId)).param("page", "1").param("size", "1").with(jwt()))
+                .andExpect(status().isInternalServerError());
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("AC-02/25 可见发布按页读取，单页查询次数不随授权范围内发布总数增加")
+    void readsOnePageWithBoundedQueries() throws Exception {
+        restrictDisplay();
+        seed(TIME, 201, "COMMITTED", null);
+        int first = queryCountForFirstPage(1);
+        for (int i = 0; i < 8; i++) {
+            seed(TIME, 201, "COMMITTED", null);
+        }
+        assertThat(queryCountForFirstPage(9)).isLessThanOrEqualTo(first);
+    }
+
+    private int queryCountForFirstPage(int total) throws Exception {
+        int before = sessionSelectCount();
+        JsonNode page = body(mvc.perform(get(url(scopeId)).param("page", "1").param("size", "1").with(jwt()))
+                .andExpect(status().isOk()).andReturn());
+        assertThat(page.path("total").intValue()).isEqualTo(total);
+        assertThat(page.path("items")).hasSize(1);
+        return sessionSelectCount() - before;
+    }
+
+    private int sessionSelectCount() {
+        return jdbc.queryForObject("SHOW SESSION STATUS LIKE 'Com_select'", (rs, row) -> rs.getInt(2));
     }
 
     private void assertDetail(long id, JsonNode example) throws Exception {

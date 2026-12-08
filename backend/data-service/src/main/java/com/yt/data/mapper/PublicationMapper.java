@@ -64,6 +64,26 @@ public interface PublicationMapper {
     @Select("SELECT " + PUBLICATION_COLUMNS + " FROM recruitment_publication WHERE scope_id = #{scopeId}")
     List<Publication> findPublications(@Param("scopeId") long scopeId);
 
+    long countVisible(@Param("scopeId") long scopeId);
+
+    List<Long> findVisibleIds(@Param("scopeId") long scopeId, @Param("offset") long offset, @Param("size") int size);
+
+    String PAGE_IDS = "<foreach collection='ids' item='id' open='(' separator=',' close=')'>#{id}</foreach>";
+
+    @Select("<script>SELECT " + PUBLICATION_COLUMNS + " FROM recruitment_publication "
+            + "WHERE scope_id=#{scopeId} AND id IN " + PAGE_IDS + " ORDER BY effective_at DESC, id DESC</script>")
+    List<Publication> findPagePublications(@Param("scopeId") long scopeId, @Param("ids") List<Long> ids);
+
+    @Select("<script>SELECT " + EVIDENCE_COLUMNS + " FROM publication_source evidence "
+            + "WHERE scope_id=#{scopeId} AND publication_id IN " + PAGE_IDS
+            + " AND EXISTS (SELECT 1 FROM import_batch batch WHERE batch.scope_id=evidence.scope_id "
+            + "AND batch.id=evidence.batch_id AND batch.status='COMMITTED') ORDER BY publication_id,id</script>")
+    List<Evidence> findPageEvidence(@Param("scopeId") long scopeId, @Param("ids") List<Long> ids);
+
+    @Select("<script>SELECT publication_id AS publicationId, field_code AS field, evidence_id AS evidenceId "
+            + "FROM publication_field_source WHERE scope_id=#{scopeId} AND publication_id IN " + PAGE_IDS + "</script>")
+    List<FieldSource> findPageFieldSources(@Param("scopeId") long scopeId, @Param("ids") List<Long> ids);
+
     @Insert("INSERT INTO publication_source (scope_id, publication_id, source_id, batch_id, `row_number`, "
             + "obtained_at, source_publication_number, original_url, provenance) "
             + "SELECT scope_id, #{publicationId}, source_id, batch_id, `row_number`, obtained_at, "
@@ -87,7 +107,7 @@ public interface PublicationMapper {
             + "WHERE scope_id = #{scopeId} AND batch_id = #{batchId} ORDER BY `row_number`")
     List<Evidence> findEvidenceByBatch(@Param("scopeId") long scopeId, @Param("batchId") long batchId);
 
-    @Select("SELECT field_code AS field, evidence_id AS evidenceId FROM publication_field_source "
+    @Select("SELECT publication_id AS publicationId, field_code AS field, evidence_id AS evidenceId FROM publication_field_source "
             + "WHERE scope_id=#{scopeId} AND publication_id=#{publicationId}")
     List<FieldSource> findFieldSources(@Param("scopeId") long scopeId, @Param("publicationId") long publicationId);
 
@@ -97,6 +117,7 @@ public interface PublicationMapper {
                         @Param("field") String field, @Param("evidenceId") long evidenceId);
 
     final class FieldSource {
+        public long publicationId;
         public String field;
         public long evidenceId;
     }

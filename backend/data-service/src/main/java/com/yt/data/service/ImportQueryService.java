@@ -88,7 +88,7 @@ public class ImportQueryService {
         public final int size;
         public final long total;
 
-        private Page(List<T> items, int page, int size, long total) {
+        Page(List<T> items, int page, int size, long total) {
             this.items = items;
             this.page = page;
             this.size = size;
