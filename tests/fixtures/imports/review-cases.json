@@ -30,6 +30,11 @@
       "sourcePublicationNumber": "000-REVIEW-A", "originalUrl": "https://recruitment.example.test/Review/A?notice=1",
       "obtainedAt": "2026-11-27T09:30:00+08:00", "provenance": "合成招聘公告甲第 1 条人数勘误", "headcount": "5"
     },
+    "competingHeadcount": {
+      "companyName": "合成企业甲", "jobTitle": "数据分析助理",
+      "sourcePublicationNumber": "000-REVIEW-A", "originalUrl": "https://recruitment.example.test/Review/A?notice=1",
+      "obtainedAt": "2026-11-27T09:30:00+08:00", "provenance": "合成招聘公告甲第二次人数勘误", "headcount": "4"
+    },
     "educationMissing": {
       "companyName": "合成企业丙", "jobTitle": "数据核验助理",
       "sourcePublicationNumber": "000-REVIEW-C", "originalUrl": "https://recruitment.example.test/Review/C",

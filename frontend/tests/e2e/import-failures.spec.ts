@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
-import { analyst, batchApi, fixturePath, gatewayResponse, gatewayStatus, importDatabase, login,
+import { analyst, batchApi, batchRow, fixturePath, gatewayResponse, gatewayStatus, importDatabase, login,
   loopbackOrigin, preview, saveMapping, startBatch, target } from './import-support'
 
 const { compose, mysql, resetBaseline, formalSnapshot } = importDatabase('M3')
@@ -53,7 +53,7 @@ for (const format of ['xlsx', 'csv'] as const) {
   const filename = 'standard.' + format
 
   // Implements: [AC-19] [AC-23] [AC-30].
-  test(format + ' 两个会话改映射和提交，旧修订刷新后重选原文件', async ({ page, context, baseURL }) => {
+  test('AC-30 两个会话改映射和提交，旧修订刷新后重选原文件 · ' + format, async ({ page, context, baseURL }) => {
     const origin = loopbackOrigin(baseURL, 'https:')
     await login(page, origin)
     const id = await ready(page, origin, filename)
@@ -78,7 +78,7 @@ for (const format of ['xlsx', 'csv'] as const) {
   })
 
   // Implements: [AC-19] [AC-23]. Two authenticated sessions submit the same successful-file key.
-  test(format + ' 双会话并行提交同一文件，两份回执指向同一成功批次', async ({ page, context, baseURL }) => {
+  test('AC-19 双会话并行提交同一文件，两份回执指向同一成功批次 · ' + format, async ({ page, context, baseURL }) => {
     const origin = loopbackOrigin(baseURL, 'https:')
     await login(page, origin)
     const first = await ready(page, origin, filename)
@@ -95,7 +95,7 @@ for (const format of ['xlsx', 'csv'] as const) {
   })
 
   // Implements: [AC-19] [AC-23]. Change the formal database through a competing authorized batch.
-  test(format + ' 正式标识新增命中，旧预览整批退回后新建批次', async ({ page, context, baseURL }) => {
+  test('AC-23 正式标识新增命中，旧预览整批退回后新建批次 · ' + format, async ({ page, context, baseURL }) => {
     const origin = loopbackOrigin(baseURL, 'https:')
     await login(page, origin)
     const id = await ready(page, origin, filename)
@@ -114,7 +114,7 @@ for (const format of ['xlsx', 'csv'] as const) {
   })
 
   // Implements: [AC-24] [AC-25]. Check the current role before writing and release restricted page content.
-  test(format + ' 撤角色后拒绝提交，隐私样本仅展示获准技能与出处', async ({ page, baseURL }) => {
+  test('AC-24/AC-25 撤角色后拒绝提交，隐私样本仅展示获准技能与出处 · ' + format, async ({ page, baseURL }) => {
     const origin = loopbackOrigin(baseURL, 'https:')
     await login(page, origin)
     const id = await ready(page, origin, 'privacy.' + format)
@@ -132,12 +132,24 @@ for (const format of ['xlsx', 'csv'] as const) {
     await page.getByRole('link', { name: '返回批次列表' }).click()
     await page.getByRole('link', { name: id, exact: true }).click()
     await submit(page, origin, id, 200)
+    await expect(page.getByRole('heading', { name: '导入成功' })).toBeVisible()
+    const resultRow = batchRow(page, 3)
+    await expect(resultRow).toContainText('合成隐私岗位出处')
+    await expect(resultRow).toContainText('合成隐私核验技能')
+    await expect(page.getByRole('table', { name: '批次行' })).not.toContainText(marker)
+    await page.getByRole('link', { name: '查看招聘发布' }).click()
+    await page.getByRole('button', { name: '查看详情：证据核验助理', exact: true }).click()
+    const detail = page.getByRole('region', { name: '招聘发布详情', exact: true })
+    await expect(detail).toContainText('合成隐私岗位出处')
+    await expect(detail).toContainText('合成隐私核验技能')
+    await expect(detail).toContainText('PRIVACY-AC24')
+    await expect(detail).not.toContainText(marker)
     expect(snapshot().join('\n')).not.toContain(marker)
     expect(mysql('data_db', 'SELECT COUNT(*) FROM successful_import')).toBe('1')
   })
 
   // Implements: [AC-19] [AC-23] [AC-25]. Only pause dependencies in this disposable Compose project.
-  test(format + ' 权限服务、Redis 和限流恢复后重试，丢失成功回执只生效一次', async ({ page, baseURL }) => {
+  test('AC-19/AC-25 权限服务、Redis 和限流恢复后重试，丢失成功回执只生效一次 · ' + format, async ({ page, baseURL }) => {
     test.setTimeout(90000)
     const origin = loopbackOrigin(baseURL, 'https:')
     await login(page, origin)

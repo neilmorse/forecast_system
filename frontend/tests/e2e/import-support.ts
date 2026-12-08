@@ -119,7 +119,7 @@ export async function login(page: Page, origin: string, account = analyst): Prom
 type UploadFile = string | { name: string; mimeType: string; buffer: Buffer }
 
 export async function upload(page: Page, origin: string, file: UploadFile) {
-  await page.locator('input[type=file]').setInputFiles(typeof file === 'string' ? fixturePath(file) : file)
+  await page.getByLabel('Excel（.xlsx）或 CSV 文件', { exact: true }).setInputFiles(typeof file === 'string' ? fixturePath(file) : file)
   const uploaded = gatewayResponse(page, origin, batchApi, 'POST')
   await page.getByRole('button', { name: '新建导入' }).click()
   return uploaded
@@ -156,4 +156,9 @@ export async function preview(page: Page, origin: string, id: string) {
   const result = gatewayResponse(page, origin, `${batchApi}/${id}/preview`, 'POST')
   await page.getByRole('button', { name: '校验预览' }).click()
   return result
+}
+
+export function batchRow(page: Page, rowNumber: number) {
+  const heading = page.getByRole('rowheader', { name: `第 ${rowNumber} 行`, exact: true })
+  return page.getByRole('table', { name: '批次行' }).getByRole('row').filter({ has: heading })
 }
