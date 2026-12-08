@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PublicationReview from './PublicationReview.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { HttpError } from '../api/http'
@@ -89,6 +90,7 @@ watch([() => route.params.scopeId, () => route.query.month, () => route.query.re
           <h3>岗位证据</h3>
           <dl><template v-for="(value, key) in selected.fields" :key="key"><dt>{{ importFieldLabel(key) }}</dt><dd>{{ value ?? '未知' }}</dd></template></dl>
           <dl v-for="(source, i) in selected.sources" :key="i"><template v-for="(value, key) in source" :key="key"><dt>{{ importFieldLabel(key) }}</dt><dd>{{ value }}</dd></template></dl>
+          <PublicationReview v-if="session.canImport" :scope="String(route.params.scopeId)" :publication="selected.id" @updated="retry++" />
         </section>
         <p v-else-if="route.query.publication">当前结果页没有该发布。</p>
       </template>

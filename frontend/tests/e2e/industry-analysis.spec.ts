@@ -73,3 +73,27 @@ test('AC-34 教师教学用途默认为空，仅可见获准的岗位字段，�
   }
   expect((await get('/industry-analysis?page=1&size=20')).status()).toBe(403)
 })
+
+test('AC-35 岗位标签审核写入当前发布修订，去重技能与岗位族进入看板', async ({ page, baseURL }) => {
+  importDatabase('M1').resetBaseline()
+  const origin = loopbackOrigin(baseURL,'https:')
+  const session = await login(page,origin)
+  const batch = await startBatch(page,origin,'standard.csv')
+  await saveMapping(page,origin,batch.id)
+  await gatewayStatus(await preview(page,origin,batch.id),200)
+  const done = gatewayResponse(page,origin,batchApi + '/' + batch.id + '/submit','POST')
+  await page.getByRole('button',{name:'提交整批'}).click()
+  await gatewayStatus(await done,200)
+  const headers = { Authorization:'Bearer ' + session.accessToken }
+  const path = origin + '/api' + scope
+  const all = await (await page.request.get(path + '/industry-analysis?page=1&size=20',{headers})).json()
+  const id = all.items.find((v:{fields:{jobTitle:string}}) => v.fields.jobTitle === '测试员').id
+  const url = path + '/recruitment-publications/' + id + '/classification'
+  const current = await page.request.get(url,{headers})
+  expect(current.status()).toBe(200)
+  const data = { ...await current.json(),jobFamily:'质量保障',skills:['软件测试','软件测试'] }
+  expect((await page.request.put(url,{headers,data})).status()).toBe(200)
+  expect((await page.request.put(url,{headers,data})).status()).toBe(409)
+  const result = await (await page.request.get(path + '/industry-analysis?page=1&size=1&jobFamily=' + encodeURIComponent('质量保障'),{headers})).json()
+  expect(result).toMatchObject({publicationCount:1,skills:{软件测试:1}})
+})

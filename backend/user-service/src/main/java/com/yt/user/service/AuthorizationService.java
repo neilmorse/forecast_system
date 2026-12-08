@@ -13,10 +13,23 @@ public class AuthorizationService {
     }
 
     // Implements: [REQ-01] [AC-25] the data analyst role and the requested data scope are both required.
-    public void check(String accessToken, long scopeId, boolean teaching) {
+    public void check(String accessToken, long scopeId, String action) {
         SessionView current = sessions.currentSession(accessToken);
-        boolean roleAllowed = teaching ? current.getRoles().contains("TEACHER") || current.getRoles().contains("PROGRAM_LEAD")
-                : current.getRoles().contains("DATA_ANALYST");
+        boolean roleAllowed;
+        switch (action) {
+            case "MANAGE_POLICY":
+            case "CONFIGURE_MODEL":
+                roleAllowed = current.getRoles().contains("SYSTEM_ADMIN");
+                break;
+            case "READ_AUDIT":
+                roleAllowed = current.getRoles().contains("SYSTEM_ADMIN") || current.getRoles().contains("AUDITOR");
+                break;
+            case "TEACHING_ANALYSIS":
+                roleAllowed = current.getRoles().contains("TEACHER") || current.getRoles().contains("PROGRAM_LEAD");
+                break;
+            default:
+                roleAllowed = current.getRoles().contains("DATA_ANALYST");
+        }
         if (!roleAllowed
                 || current.getScopes().stream().noneMatch(scope -> scope.getId() == scopeId)) {
             throw new AccessDeniedException("Insufficient role or data scope");

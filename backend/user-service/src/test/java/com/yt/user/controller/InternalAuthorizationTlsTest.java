@@ -60,6 +60,7 @@ import static org.mockito.Mockito.when;
 @SpringBootTest(classes = InternalAuthorizationTlsTest.TestApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class InternalAuthorizationTlsTest {
+    @MockBean private com.yt.user.service.AccessManagementService accessManagement;
     private static final String PASSWORD = "synthetic-tls-password";
     private static final String PATH = "/internal/authorizations/check";
 

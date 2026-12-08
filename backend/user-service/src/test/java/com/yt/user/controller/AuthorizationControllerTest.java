@@ -56,7 +56,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(includeFilters = {
+@WebMvcTest(controllers = AuthorizationController.class, includeFilters = {
         @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE, classes = SessionService.class),
         @ComponentScan.Filter(type = FilterType.REGEX, pattern = {"com\\.yt\\.user\\.controller\\.SessionDtoMapperImpl",
                 "com\\.yt\\.user\\.security\\.(SessionSecurity|InternalServiceSecurity)",

@@ -433,3 +433,13 @@ P-AI-01、P-AI-02 使用随页面加载的本地脚本与合成数据。系统�
 数据分析员通过 `GET /api/scopes/{scopeId}/industry-analysis` 查询。可选参数 month（YYYY-MM）、region、jobFamily 精确匹配；page 与 size 遵循发布查询分页规则。响应包含 publicationCount、knownHeadcount（十进制字符串）、missingHeadcountCount、按月发布数 trend、已确认技能的去重发布数 skills，以及当前页岗位 items；汇总与岗位使用同一事务快照及字段出处授权。缺少原始日期、未经审核的岗位族分别单列。参数错误为 400，未登录为 401，角色或范围不符为 403。来源用途收紧后重新查询立即生效。
 
 教师和专业负责人通过独立只读路径 `GET /api/scopes/{scopeId}/teaching-analysis` 使用相同筛选与指标。用户服务复核当前教学角色与范围，数据服务再按来源的教学用途字段与可显示字段取交集，仅展示允许教学查看的岗位名称、月份、地区、人数、技能与脱敏岗位片段；每个来源初始教学授权为空。该接口不返回企业、原始链接、发布编号和原始出处。
+
+### AC-35 全局授权与审计契约
+
+用户服务负责 `GET /api/scopes/{scopeId}/access/accounts`、`PUT /api/scopes/{scopeId}/access/accounts/{userId}` 与 `GET /api/scopes/{scopeId}/access/audit`。管理员可修改自己管理范围内账号的完整角色和范围集合，PUT 携带 version、roles、scopeIds。全局角色影响账号所有范围，目标变更前后的全部范围均须由操作者管理。授权记录以版本控制防止覆盖，并与审计同事务写入。管理员和审计员可在授权范围读取审计。认证失败 401，越权 403，版本过期 409，非法角色、范围或版本格式 400。
+
+来源用途以 `GET /api/scopes/{scopeId}/source-policies` 查询，`PUT /api/scopes/{scopeId}/source-policies/{sourceId}` 在同一个事务校验修订、更新教学与模型用途并记审计。管理员维护用途，模型输入为获准展示字段与模型字段的交集，既有来源的模型字段为空。已确认技能与岗位族绑定发布修订，标签审批只允许从该操作人可见的证据字段确认。
+
+模型与课程业务分别使用 ai-service/ai_db 和 curriculum-service/curriculum_db。对外经网关与 data-service 确认当前权限和字段出处，内部调用使用双向 TLS，接收方仅信任 data-service 身份。模型配置仅接受管理员选择的获准模型与 TokEasy HTTPS 端点；运行时从 TOKEASY_API_KEY 读取密钥。模型调用失败时保留任务失败原因。成功结果关联任务发起人、授权范围、输入发布版本、模型配置版本和时间。
+
+模型配置使用 `GET/PUT /api/scopes/{scopeId}/model-config`，PUT 携带旧版本。分析员在岗位证据上通过 `POST /api/scopes/{scopeId}/analysis-tasks` 提交 publicationId 和 requestId，服务端重建允许发送的字段。相同请求返回已有任务，禁止以相同请求标识替换输入。GET 同路径列出本人的历史，依据撤权时隐藏对应结果。真实测试模型为 deepseek-v4.1-flash，获准 origin 为 https://tokeasy.ai。

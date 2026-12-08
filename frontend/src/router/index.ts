@@ -38,6 +38,10 @@ export function createAppRouter(pinia: Pinia, history: RouterHistory = createWeb
         component: () => import('../pages/DashboardPage.vue'), meta: { requiresSession: true },
       },
       {
+        path: `${scopePath}/management`, name: 'management',
+        component: () => import('../pages/AccessManagementPage.vue'), meta: { requiresSession: true, requiresManagement: true },
+      },
+      {
         path: `${scopePath}/analysis`, name: 'industry-analysis',
         component: () => import('../pages/IndustryAnalysisPage.vue'), meta: { requiresSession: true, requiresAnalysis: true },
       },
@@ -78,7 +82,8 @@ export function createAppRouter(pinia: Pinia, history: RouterHistory = createWeb
 
     const scope = authorizedScope(session.session, to.params.scopeId)
     if (scope === undefined) return loginLocation(to.fullPath, 'scope-denied')
-    if ((to.meta.requiresAnalyst && !session.canImport) || (to.meta.requiresAnalysis && !session.canAnalyze)) {
+    if ((to.meta.requiresManagement && !session.session?.roles.some(role => ['SYSTEM_ADMIN','AUDITOR'].includes(role)))
+        || (to.meta.requiresAnalyst && !session.canImport) || (to.meta.requiresAnalysis && !session.canAnalyze)) {
       return { name: 'dashboard', params: { scopeId: scope.id } }
     }
     session.selectScope(scope.id)

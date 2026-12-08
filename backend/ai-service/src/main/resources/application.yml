@@ -1,0 +1,29 @@
+spring:
+  application.name: ai-service
+  datasource:
+    url: jdbc:mysql://${DB_HOST:mysql}:3306/ai_db
+    username: ai_service
+    password: ${DB_PASSWORD}
+server:
+  port: 8443
+  ssl:
+    enabled: true
+    client-auth: need
+    key-store-type: PKCS12
+    key-store: file:${SERVICE_KEY_STORE}
+    key-store-password: ${SERVICE_KEY_PASSWORD}
+    trust-store-type: PKCS12
+    trust-store: file:${DATA_PEER_TRUST_STORE}
+    trust-store-password: ${DATA_PEER_TRUST_PASSWORD}
+nacos:
+  server-addr: ${NACOS_SERVER_ADDR:nacos:8848}
+  username: ${NACOS_USERNAME}
+  password: ${NACOS_PASSWORD}
+  group: ${NACOS_GROUP:DEFAULT_GROUP}
+management:
+  endpoints.web.exposure.include: health
+  endpoint.health.group.readiness.include: readinessState,db,serviceRegistration
+  server:
+    port: 8080
+    ssl.enabled: false
+  endpoint.health.probes.enabled: true

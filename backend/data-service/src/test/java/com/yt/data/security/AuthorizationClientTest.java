@@ -1,5 +1,7 @@
 package com.yt.data.security;
 
+import java.util.Arrays;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
@@ -399,6 +401,9 @@ class AuthorizationClientTest {
                 beans.removeBeanDefinition("publicationQueryService");
                 beans.removeBeanDefinition("industryAnalysisService");
                 beans.removeBeanDefinition("industryAnalysisController");
+                for (String bean : Arrays.asList("sourceGovernanceController","sourceGovernance","classificationService","modelAnalysisService","modelAnalysisController")) {
+                    beans.removeBeanDefinition(bean);
+                }
                 beans.removeBeanDefinition("reviewPreview");
                 beans.removeBeanDefinition("successfulImports");
                 beans.removeBeanDefinition("confirmationService");

@@ -40,7 +40,7 @@ public class AuthorizationController {
                 || Arrays.stream(Action.values()).noneMatch(operation -> operation.name().equals(action))) {
             return invalidRequest();
         }
-        authorizations.check(SessionSecurity.bearerToken(servletRequest), scopeId, "TEACHING_ANALYSIS".equals(action));
+        authorizations.check(SessionSecurity.bearerToken(servletRequest), scopeId, action);
         return ResponseEntity.noContent().build();
     }
 
@@ -61,6 +61,6 @@ public class AuthorizationController {
 
     // Implements: [REQ-01] [REQ-02] [AC-25] [AC-27]
     private enum Action {
-        UPLOAD, PREVIEW, CONFIRM, SUBMIT, QUERY_RESULT, TEACHING_ANALYSIS, DOWNLOAD_TEMPLATE, READ_MAPPING, SAVE_MAPPING
+        UPLOAD, PREVIEW, CONFIRM, SUBMIT, QUERY_RESULT, TEACHING_ANALYSIS, MANAGE_POLICY, READ_AUDIT, CONFIGURE_MODEL, DOWNLOAD_TEMPLATE, READ_MAPPING, SAVE_MAPPING
     }
 }

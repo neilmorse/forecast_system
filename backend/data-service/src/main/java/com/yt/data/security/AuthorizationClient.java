@@ -122,7 +122,7 @@ public class AuthorizationClient implements HealthIndicator {
         }
     }
 
-    private static SSLContext mutualTls(String keyStoreFile, char[] keyPassword, String trustStoreFile, char[] trustPassword)
+    public static SSLContext mutualTls(String keyStoreFile, char[] keyPassword, String trustStoreFile, char[] trustPassword)
             throws IOException, GeneralSecurityException {
         KeyStore identity = loadStore(keyStoreFile, keyPassword);
         boolean hasPrivateKey = false;
@@ -154,6 +154,6 @@ public class AuthorizationClient implements HealthIndicator {
 
     // Implements: [REQ-01] [REQ-02] [AC-25] [AC-27]
     public enum Action {
-        UPLOAD, PREVIEW, CONFIRM, SUBMIT, QUERY_RESULT, TEACHING_ANALYSIS, DOWNLOAD_TEMPLATE, READ_MAPPING, SAVE_MAPPING
+        UPLOAD, PREVIEW, CONFIRM, SUBMIT, QUERY_RESULT, TEACHING_ANALYSIS, MANAGE_POLICY, READ_AUDIT, CONFIGURE_MODEL, DOWNLOAD_TEMPLATE, READ_MAPPING, SAVE_MAPPING
     }
 }
