@@ -231,6 +231,18 @@ class UploadLimitsTest {
         assertThat(count("recruitment_publication")).isZero();
     }
 
+    @Test
+    @DisplayName("AC-18 ZIP 完整但缺少工作簿部件时返回可查阅的 422")
+    void rejectsAnIncompleteWorkbookPackage() throws Exception {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
+            zip.putNextEntry(new ZipEntry("notes.txt"));
+            zip.write("notes".getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+        assertMalformed(file("incomplete.xlsx", bytes.toByteArray()));
+    }
+
     private void assertLimited(MockMultipartFile file) throws Exception {
         upload(file).andExpect(status().isPayloadTooLarge()).andExpect(jsonPath("$.code").value("PAYLOAD_TOO_LARGE"))
                 .andExpect(jsonPath("$.batchId").doesNotExist());

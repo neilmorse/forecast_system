@@ -84,7 +84,7 @@ public final class CsvImportParser {
         boolean hasData = false;
         for (int sourceIndex = 1; sourceIndex <= record.size(); sourceIndex++) {
             String value = record.get(sourceIndex - 1);
-            if (value.trim().isEmpty()) {
+            if (ImportRow.isBlank(value)) {
                 continue;
             }
             String field = fieldsByColumn.get(sourceIndex);

@@ -4,8 +4,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.yt.data.mapper.ImportDatabaseSnapshot;
+import com.yt.data.parse.ImportCaseFiles;
+import com.yt.data.parse.ImportCaseFiles.Format;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -92,13 +95,7 @@ class MappedPreviewTest extends ImportApiTestSupport {
     void previewsAndSubmitsSameBatch(String filename) throws Exception {
         MockMultipartFile file = fixture(filename);
         String id = upload(file);
-        JsonNode mapping = body(mvc.perform(get(batches() + "/" + id + "/mapping").with(jwt().jwt(creator)))
-                .andExpect(status().isOk()).andReturn());
-        ObjectNode request = json.createObjectNode().put("revision", "1");
-        ArrayNode columns = request.putArray("columns");
-        mapping.required("columns").forEach(col -> columns.addObject().put("sourceIndex", col.required("sourceIndex").intValue())
-                .set("targetField", col.required("targetField")));
-        save(id, request);
+        confirmPrefilledMapping(id);
         ready(id, "2", file, 2);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM import_row WHERE scope_id=? AND batch_id=? AND action='INSERT' "
                 + "AND JSON_LENGTH(match_snapshot,'$.identifiers')=2", Integer.class, scopeId, id)).isEqualTo(2);
@@ -227,6 +224,37 @@ class MappedPreviewTest extends ImportApiTestSupport {
         }
         assertThat(jdbc.queryForObject("SELECT headcount FROM recruitment_publication WHERE scope_id=? AND company_name='合成企业甲'",
                 String.class, scopeId)).isEqualTo("3");
+    }
+
+    @ParameterizedTest(name = "AC-18/28 {0} 全角空白的必填字段在预览中返回行号和字段")
+    @EnumSource(Format.class)
+    void rejectsIdeographicSpaceInRequiredFields(Format format) throws Exception {
+        JsonNode samples = ImportCaseFiles.load();
+        ((ObjectNode) samples.required("rows").required("first")).put("companyName", "　");
+        ((ObjectNode) samples.required("rows").required("differentIdentifiers")).put("sourceChannel", "　");
+        ((ObjectNode) samples.required("cases")).putObject("blank").putObject("files")
+                .putArray("upload").add("first").add("differentIdentifiers");
+        byte[] bytes = ImportCaseFiles.generate(samples, "blank", format).get("upload");
+        String filename = format == Format.CSV ? "standard.csv" : "standard.xlsx";
+        MockMultipartFile file = new MockMultipartFile("file", filename, "application/octet-stream", bytes);
+        String id = upload(file);
+        confirmPrefilledMapping(id);
+        JsonNode result = error(preview(id, "2", file), 422, "UNPROCESSABLE_ENTITY");
+        assertThat(result.at("/issues/0/rowNumber").intValue()).isEqualTo(2);
+        assertThat(result.at("/issues/0/field").textValue()).isEqualTo("companyName");
+        assertThat(result.at("/issues/1/rowNumber").intValue()).isEqualTo(3);
+        assertThat(result.at("/issues/1/field").textValue()).isEqualTo("sourceChannel");
+        noFormalWrites();
+    }
+
+    private void confirmPrefilledMapping(String id) throws Exception {
+        JsonNode mapping = body(mvc.perform(get(batches() + "/" + id + "/mapping").with(jwt().jwt(creator)))
+                .andExpect(status().isOk()).andReturn());
+        ObjectNode request = json.createObjectNode().put("revision", "1");
+        ArrayNode columns = request.putArray("columns");
+        mapping.required("columns").forEach(col -> columns.addObject().put("sourceIndex", col.required("sourceIndex").intValue())
+                .set("targetField", col.required("targetField")));
+        save(id, request);
     }
 
     private void ready(String id, String revision, MockMultipartFile file, int inserts) throws Exception {

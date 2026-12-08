@@ -58,7 +58,7 @@ public final class ImportRowValidator {
         int rowNumber = row.getRowNumber();
         Map<String, String> fields = new LinkedHashMap<>();
         row.getFields().forEach((field, value) -> {
-            if (value != null && !value.trim().isEmpty()) {
+            if (!ImportRow.isBlank(value)) {
                 fields.put(field, value);
             }
         });

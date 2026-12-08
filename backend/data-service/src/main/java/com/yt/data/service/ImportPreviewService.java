@@ -405,7 +405,7 @@ public class ImportPreviewService {
         Map<String, String> retained = new LinkedHashMap<>();
         String sourceChannel = input.getFields().get("sourceChannel");
         // Implements: [INV-01] [AC-18] [AC-25]. Record missing input before applying retention.
-        row.sourceMissing = sourceChannel == null || sourceChannel.trim().isEmpty();
+        row.sourceMissing = ImportRow.isBlank(sourceChannel);
         if (!row.sourceMissing) {
             Map<String, String> fields = new LinkedHashMap<>(validation.getValidRow().orElse(input).getFields());
             validation.getIssues().forEach(problem -> problem.getFields().forEach(fields::remove));

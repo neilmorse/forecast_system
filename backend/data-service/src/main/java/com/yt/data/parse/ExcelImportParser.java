@@ -2,6 +2,7 @@ package com.yt.data.parse;
 
 import com.yt.data.service.ColumnSelection;
 
+import org.apache.poi.ooxml.POIXMLException;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.DateUtil;
@@ -60,6 +61,8 @@ public final class ExcelImportParser {
                 readRow(row, fieldsByColumn, rows);
             }
             return rows;
+        } catch (POIXMLException malformed) {
+            throw new ImportTemplateException(1, "Excel 工作簿结构无效", malformed);
         }
     }
 
@@ -85,7 +88,7 @@ public final class ExcelImportParser {
             int sourceIndex = cell.getColumnIndex() + 1;
             String field = fieldsByColumn.get(sourceIndex);
             String value = readCell((XSSFCell) cell, field);
-            if (value.trim().isEmpty()) {
+            if (ImportRow.isBlank(value)) {
                 continue;
             }
             if (!fieldsByColumn.containsKey(sourceIndex)) {

@@ -41,9 +41,11 @@ class ImportRowValidatorTest {
         assertIssue(validator.validate(new ImportRow(ROW_NUMBER, fields)), "INVALID_FIELD",
                 Collections.singletonList(field), label + "必填");
 
-        fields.put(field, " \t ");
-        assertIssue(validator.validate(new ImportRow(ROW_NUMBER, fields)), "INVALID_FIELD",
-                Collections.singletonList(field), label + "必填");
+        for (String blank : Arrays.asList(" \t ", "\u3000", "\u00a0", "\0")) {
+            fields.put(field, blank);
+            assertIssue(validator.validate(new ImportRow(ROW_NUMBER, fields)), "INVALID_FIELD",
+                    Collections.singletonList(field), label + "必填");
+        }
     }
 
     // Implements: [REQ-02] [AC-02] [AC-18]

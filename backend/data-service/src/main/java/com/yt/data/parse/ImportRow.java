@@ -20,6 +20,11 @@ public final class ImportRow {
         this.fields = Collections.unmodifiableMap(new LinkedHashMap<>(fields));
     }
 
+    public static boolean isBlank(String value) {
+        // Keep the existing trim-empty cells and also recognize Unicode spaces.
+        return value == null || value.codePoints().allMatch(c -> c <= ' ' || Character.isWhitespace(c) || Character.isSpaceChar(c));
+    }
+
     public int getRowNumber() {
         return rowNumber;
     }
