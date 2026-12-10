@@ -4,11 +4,25 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { HttpError } from '../api/http'
 import type { FieldConfirmation, ImportRowView, SaveMappingRequest } from '../api/types/imports'
 import FieldConfirmations from '../components/FieldConfirmations.vue'
+import ImportWorkspace from '../components/ImportWorkspace.vue'
+import { useSessionStore } from '../stores/session'
+import { listImportBatches, listImportRows } from '../services/imports'
+import BatchAnalysis from '../components/BatchAnalysis.vue'
 import ImportColumnMapping from '../components/ImportColumnMapping.vue'
 import ImportIssues from '../components/ImportIssues.vue'
 import { importBatchStatusLabel, importFieldLabel } from '../components/import-labels'
 import { useImportsStore } from '../stores/imports'
 
+const session = useSessionStore()
+const finished = ref(false)
+const showReceipt = ref(false)
+const exporting = ref(false)
+const exportError = ref('')
+const analysisComplete = ref(false)
+const elapsed = ref<number>()
+const recent = ref<Awaited<ReturnType<typeof listImportBatches>>>()
+const recentError = ref('')
+const editingMapping = ref(false)
 const pageSize = 20
 const actionLabel: Record<NonNullable<ImportRowView['action']>, string> = {
   INSERT: '新增',
@@ -20,6 +34,17 @@ const router = useRouter()
 const imports = useImportsStore()
 const scopeId = computed(() => typeof route.params.scopeId === 'string' ? route.params.scopeId : undefined)
 const batchId = computed(() => typeof route.params.batchId === 'string' ? route.params.batchId : undefined)
+watch([scopeId, batchId], () => {
+  analysisComplete.value = false
+  finished.value = false
+  editingMapping.value = false
+  showReceipt.value = false
+  elapsed.value = undefined
+  recent.value = undefined
+  recentError.value = ''
+  exporting.value = false
+  exportError.value = ''
+})
 const page = computed(() => {
   const value = route.query.page
   const number = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : 1
@@ -47,6 +72,53 @@ const canSubmit = computed(() => reviewable.value && !unsavedConfirmations.value
   && imports.requests.rows.status === 'succeeded' && !busy.value
   && imports.submitConflictCode !== 'PREVIEW_STALE')
 const terminal = computed(() => batch.value?.status === 'COMMITTED' || batch.value?.status === 'REJECTED')
+
+const mappingStep = computed(() => (needsMapping.value || (editingMapping.value && !terminal.value)))
+const step = computed(() => finished.value ? 5 : batch.value?.status === 'COMMITTED' ? 4 : mappingStep.value ? 2 : 3)
+const showValidation = computed(() => batch.value && !mappingStep.value && !finished.value && (!analysisComplete.value || showReceipt.value))
+async function exportIssues() {
+  const current = batch.value
+  const token = session.accessToken
+  if (!current || !token || exporting.value) return
+  const active = () => isCurrentBatch(current.scopeId,current.id) && batch.value?.revision === current.revision && session.accessToken === token
+  exporting.value = true
+  exportError.value = ''
+  try {
+    const records = []
+    for (let page = 1; active(); page++) {
+      const rows = await listImportRows(current.scopeId, current.id, {page,size:100}, token)
+      if (!active()) return
+      for (const {rowNumber, issues, warnings} of rows.items) {
+        if (issues.length || warnings.length) records.push({rowNumber, issues, warnings})
+      }
+      if (page * rows.size >= rows.total || !rows.items.length) break
+    }
+    if (!active()) return
+    const url = URL.createObjectURL(new Blob([JSON.stringify(records,null,2)], {type:'application/json'}))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `批次-${current.id}-异常记录.json`
+    try { link.click() } finally { setTimeout(() => URL.revokeObjectURL(url),0) }
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 401) session.invalidateSession(token)
+    if (active()) exportError.value = failureMessage(error,'导出失败')
+  } finally {
+    if (isCurrentBatch(current.scopeId,current.id)) exporting.value = false
+  }
+}
+const recentItems = computed(() => recent.value?.items.map(item => batch.value?.id === item.id ? batch.value : item))
+async function fetchRecent(scope: string, id: string) {
+  const token = session.accessToken
+  if (!token) return
+  try {
+    const result = await listImportBatches(scope, { page: 1, size: 4 }, token)
+    if (result.items.some(item => item.scopeId !== scope)) throw new Error('返回的批次与当前范围不符')
+    if (isCurrentBatch(scope, id) && session.accessToken === token) { recent.value = result; recentError.value = '' }
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 401) session.invalidateSession(token)
+    if (isCurrentBatch(scope, id) && session.accessToken === token) recentError.value = failureMessage(error, '最近任务加载失败')
+  }
+}
 
 // Implements: [AC-18] [AC-25]. Show the rejection receipt only on its authorized batch route.
 const rejection = computed(() => {
@@ -104,6 +176,7 @@ async function loadDetail() {
   if (isCurrentBatch(scope, id)) {
     if (needsMapping.value) await loadMapping()
     else await loadRows()
+    if (scope && isCurrentBatch(scope,id) && batch.value) void fetchRecent(scope,id)
   }
 }
 
@@ -131,17 +204,22 @@ async function saveMapping(columns: SaveMappingRequest['columns']) {
   else if (!imports.mapping) await loadMapping()
 }
 
-async function preview(file?: File) {
+async function preview(columns?: SaveMappingRequest['columns']) {
   const scope = scopeId.value
   const id = batchId.value
   try {
-    await imports.preview(file)
+    if (columns) await imports.saveMapping(columns)
+    if (!isCurrentBatch(scope, id)) return
+    await imports.preview()
   } catch (error) {
     if (isCurrentBatch(scope, id) && imports.requests.preview.error === error && error instanceof HttpError
       && error.status === 422 && error.code !== 'MISSING_REQUIRED_MAPPING' && error.batchId === id) await loadDetail()
     return
   }
-  if (isCurrentBatch(scope, id)) await loadRows()
+  if (isCurrentBatch(scope, id)) {
+    editingMapping.value = false
+    await loadRows()
+  }
 }
 
 // Implements: [AC-21] [AC-22] [AC-30]
@@ -193,10 +271,8 @@ async function submit() {
 </script>
 
 <template>
-  <section class="batch-detail" aria-labelledby="batch-heading">
-    <RouterLink :to="{ name: 'import-batches', params: { scopeId } }">返回批次列表</RouterLink>
-    <h1 id="batch-heading">批次详情</h1>
-
+  <ImportWorkspace class="batch-detail" :step="step" :batch="batch" :total="batch ? recent?.total : undefined" :records="rowPage?.total" :elapsed="elapsed"
+    :recent="batch ? recentItems : undefined" :recent-error="recentError">
     <p v-if="imports.requests.detail.status === 'loading'" role="status">正在加载批次…</p>
     <div v-if="loadFailure" class="notice">
       <div role="alert">
@@ -234,33 +310,42 @@ async function submit() {
       <button v-if="canRetryLoad(confirmationFailure)" @click="loadDetail">刷新批次</button>
     </div>
 
-    <section v-if="batch" class="panel" aria-labelledby="summary-heading">
-      <h2 id="summary-heading">{{ importBatchStatusLabel[batch.status] }}</h2>
-      <p>批次 ID {{ batch.id }}</p>
-      <p v-if="batch.completedAt">完成时间 <time :datetime="batch.completedAt">{{ batch.completedAt }}</time></p>
-      <RouterLink v-if="batch.status === 'COMMITTED'" :to="{ name: 'recruitment-publications', params: { scopeId } }">
-        查看招聘发布
-      </RouterLink>
-      <RouterLink v-if="batch.status === 'REJECTED' && imports.submitConflictCode !== 'PREVIEW_STALE'"
-        :to="{ name: 'import-batches', params: { scopeId } }">重新上传并预览</RouterLink>
-      <dl class="counts" aria-label="批次计数">
+    <section v-if="finished && batch" class="completion">
+      <span class="completion-icon"><i class="ico" data-i="shield-check" /></span>
+      <h2>数据导入与分析已完成</h2><p>招聘数据已入库，本批次岗位的技能标签分析已完成。</p>
+      <dl class="metrics"><div><dt>任务编号</dt><dd>{{batch.id}}</dd></div><div><dt>批次记录</dt><dd>{{rowPage?.total ?? '—'}} 条</dd></div>
+        <div><dt>入库结果</dt><dd class="positive">导入成功</dd></div></dl>
+      <div class="center-actions"><RouterLink class="ibtn primary" :to="{name:'dashboard',params:{scopeId}}">查看产业看板</RouterLink>
+        <RouterLink v-if="session.canAnalyze" class="ibtn" :to="{name:'industry-analysis',params:{scopeId}}">进入岗位分析</RouterLink>
+        <RouterLink class="ibtn" :to="{name:'import-batches',params:{scopeId}}">继续导入</RouterLink></div>
+      <p v-if="batch.completedAt" class="aside-note">入库时间 {{batch.completedAt.replace('T',' ')}}</p>
+      <button class="text-btn" @click="finished=false">返回分析结果</button>
+    </section>
+    <BatchAnalysis v-if="batch?.status === 'COMMITTED'" v-show="!finished" :key="batch.scopeId + '/' + batch.id"
+      :batch="batch.id" :scope="batch.scopeId" :show-receipt="showReceipt" @toggle-receipt="showReceipt=!showReceipt" @complete="analysisComplete = $event" @elapsed="elapsed = $event"
+      @finish="finished = analysisComplete" />
+
+    <section v-if="batch && showValidation" class="validation" aria-labelledby="summary-heading">
+      <div class="stage-title"><h2>{{batch.status==='COMMITTED' ? '入库回执' : '数据质量校验结果'}}</h2>
+        <h3 id="summary-heading" class="badge" :class="{warn:batch.status==='REJECTED' || batch.status==='REVIEW_REQUIRED',good:batch.status==='READY' || batch.status==='COMMITTED'}">{{importBatchStatusLabel[batch.status]}}</h3></div>
+      <p>{{batch.fileName}} · 批次 {{ batch.id }} <template v-if="rowPage"> · 本次可见记录 {{rowPage.total}} 条</template></p>
+      <dl class="metrics counts" aria-label="批次计数">
         <div><dt>{{ terminal ? '生效新增' : '拟新增' }}</dt><dd>{{ batch.counts.insert }}</dd></div>
         <div><dt>{{ terminal ? '生效更新' : '拟更新' }}</dt><dd>{{ batch.counts.update }}</dd></div>
         <div><dt>跳过</dt><dd>{{ batch.counts.skip }}</dd></div>
         <div><dt>警告行数</dt><dd>{{ batch.counts.warningRows }}</dd></div>
         <div><dt>错误行数</dt><dd>{{ batch.counts.errorRows }}</dd></div>
       </dl>
-      <p v-if="batch.status === 'REVIEW_REQUIRED'">仍有待核验字段，直接提交将整批退回。</p>
-      <button v-if="reviewable" type="button" class="primary" :disabled="!canSubmit" @click="submit">
-        {{ submitting ? '正在提交…' : '提交整批' }}
-      </button>
+      <p v-if="batch.status === 'REVIEW_REQUIRED'" class="warning">仍有待核验字段，直接提交将整批退回。</p>
+      <p v-if="batch.completedAt">完成时间 <time :datetime="batch.completedAt">{{batch.completedAt}}</time></p>
+      <RouterLink v-if="batch.status === 'COMMITTED'" :to="{name:'recruitment-publications',params:{scopeId}}">查看招聘发布</RouterLink>
+      <RouterLink v-if="batch.status === 'REJECTED' && imports.submitConflictCode !== 'PREVIEW_STALE'" :to="{name:'import-batches',params:{scopeId}}">重新上传并预览</RouterLink>
     </section>
 
-    <ImportColumnMapping v-if="batch && imports.mapping && !terminal" class="panel"
-      :mapping="imports.mapping" :issues="mappingIssues" :busy="busy" :has-file="imports.hasFile"
+    <ImportColumnMapping v-if="batch && imports.mapping && mappingStep && !terminal" class="panel"
+      :file-name="batch.fileName" :mapping="imports.mapping" :issues="mappingIssues" :busy="busy" :has-file="imports.hasFile"
       :can-preview="batch.status !== 'MAPPING_REQUIRED'" @save="saveMapping" @preview="preview" />
     <p v-if="imports.requests.mapping.status === 'loading'" role="status">正在加载列映射…</p>
-    <button v-if="batch && !terminal && !needsMapping && !imports.mapping" :disabled="busy" @click="loadMapping">查看或修改映射</button>
     <div v-if="mappingFailure && !terminal" class="notice" role="alert">
       <strong>{{ failureMessage(mappingFailure, '批次操作失败') }}</strong>
       <ImportIssues :issues="mappingIssues" />
@@ -274,58 +359,53 @@ async function submit() {
       <p v-if="rejection.requestId">请求标识 {{ rejection.requestId }}</p>
     </section>
 
-    <FieldConfirmations v-if="rowPage?.items.some(row => row.changes.length)" class="panel"
+    <FieldConfirmations v-if="showValidation && rowPage?.items.some(row => row.changes.length)" class="panel"
       :rows="rowPage.items" :editable="reviewable" :busy="busy" @save="saveConfirmations"
       @dirty="unsavedConfirmations = $event" />
 
-    <section v-if="batch && !needsMapping" class="panel" aria-labelledby="rows-heading">
+    <section v-if="batch && showValidation" class="panel" aria-labelledby="rows-heading">
       <h2 id="rows-heading">批次行</h2>
       <p v-if="imports.requests.rows.status === 'loading'" role="status">正在加载批次行…</p>
       <template v-else-if="rowPage">
         <p v-if="!rowPage.items.length" role="status">
           {{ rowPage.total === 0 ? '暂无批次行。' : '当前页没有批次行。' }}
         </p>
-        <div v-else class="table-scroll">
+        <div v-else class="quality-grid"><div class="table-scroll">
           <table aria-labelledby="rows-heading">
             <thead>
-              <tr><th scope="col">行号</th><th scope="col">处理决定</th><th scope="col">获准字段</th><th scope="col">来源</th><th scope="col">分析缺项</th><th scope="col">行问题</th></tr>
+              <tr><th scope="col">行号</th><th scope="col">岗位名称</th><th scope="col">城市</th><th scope="col">技能要求</th><th scope="col">校验</th></tr>
             </thead>
             <tbody>
               <tr v-for="row in rowPage.items" :key="row.rowNumber">
-                <th scope="row">第 {{ row.rowNumber }} 行</th>
-                <td>{{ row.action === null ? '无处理决定' : actionLabel[row.action] }}</td>
-                <td>
-                  <dl class="fields">
-                    <template v-for="(value, field) in row.fields" :key="field">
-                      <dt>{{ importFieldLabel(field) }}</dt><dd>{{ value ?? '未知' }}</dd>
-                    </template>
+                <th scope="row">第 {{row.rowNumber}} 行</th>
+                <td><strong>{{row.fields.jobTitle || '未知'}}</strong>
+                  <details><summary>字段与来源</summary><dl class="fields">
+                    <template v-for="(value,field) in row.fields" :key="field"><dt>{{importFieldLabel(field)}}</dt><dd>{{value ?? '未知'}}</dd></template>
                   </dl>
-                </td>
-                <td>
+                  <dl v-for="(source,index) in row.sources" :key="index" class="fields">
+                    <template v-for="(value,field) in source" :key="field"><dt>{{importFieldLabel(field)}}</dt><dd>{{value ?? '未知'}}</dd></template>
+                  </dl></details>
                   <RouterLink v-if="batch.status === 'COMMITTED' && row.publicationId"
-                    :to="{ name: 'recruitment-publications', params: { scopeId }, query: { publicationId: row.publicationId } }">查看对应招聘发布</RouterLink>
-                  <dl v-for="(source, index) in row.sources" :key="index" class="fields">
-                    <template v-for="(value, field) in source" :key="field">
-                      <dt>{{ importFieldLabel(field) }}</dt><dd>{{ value ?? '未知' }}</dd>
-                    </template>
-                  </dl>
-                </td>
-                <td>
+                    :to="{name:'recruitment-publications',params:{scopeId},query:{publicationId:row.publicationId}}">查看对应招聘发布</RouterLink>
+                  <p v-if="row.action && !row.fields.descriptionExcerpt?.trim() && !row.fields.skillRequirements?.trim()"
+                    class="warning" aria-label="岗位正文提示">第 {{ row.rowNumber }} 行缺少可见的岗位正文。如需提取技能，请核对“岗位职责”或“任职要求”的映射与原文。</p>
+                  <ImportIssues aria-label="行问题" :issues="row.issues" />
+                  <ImportIssues aria-label="提示" :issues="row.warnings" />
                   <ul v-if="row.missingAnalysisFields.length" aria-label="分析缺项">
                     <li v-for="field in row.missingAnalysisFields" :key="field">{{ importFieldLabel(field) }}</li>
                   </ul>
                 </td>
-                <td>
-                  <ImportIssues aria-label="行问题" :issues="row.issues" />
-                  <template v-if="row.warnings.length">
-                    <strong>提示</strong>
-                    <ImportIssues :issues="row.warnings" />
-                  </template>
-                </td>
+                <td>{{row.fields.workCity || '未知'}}</td><td>{{row.fields.skillRequirements || '未知'}}</td>
+                <td>{{row.action ? actionLabel[row.action] : '无处理决定'}}</td>
               </tr>
             </tbody>
           </table>
-        </div>
+        </div><div class="quality-notes">
+          <div><b>来源与必填项核验</b><span>{{batch.status==='REJECTED' ? '整批退回' : '已生成校验结果'}}</span></div>
+          <div><b>重复记录</b><span>{{batch.counts.skip}} 条跳过</span></div>
+          <div><b>异常提示</b><span>{{batch.counts.errorRows}} 行错误 · {{batch.counts.warningRows}} 行警告</span></div>
+          <div><b>字段变更</b><span>{{batch.counts.update}} 条更新</span></div>
+        </div></div>
         <nav v-if="pageCount > 1 || page > 1" class="pagination" aria-label="批次行分页">
           <button type="button" :disabled="page <= 1 || busy || unsavedConfirmations" @click="changePage(Math.min(page - 1, pageCount))">
             上一页
@@ -335,64 +415,14 @@ async function submit() {
         </nav>
       </template>
     </section>
-  </section>
+    <p v-if="exportError" role="alert" class="notice">{{exportError}}</p>
+    <footer v-if="showValidation && batch" class="task-actions">
+      <RouterLink :to="{name:'import-batches',params:{scopeId}}">返回批次列表</RouterLink>
+      <button v-if="reviewable" :disabled="busy || unsavedConfirmations" @click="editingMapping=true; loadMapping()">查看或修改映射</button>
+      <button v-if="batch.counts.errorRows || batch.counts.warningRows" :disabled="exporting || busy" @click="exportIssues">{{exporting ? '正在导出…' : '导出异常记录'}}</button>
+      <button v-if="reviewable" class="primary" :disabled="!canSubmit" @click="submit">{{ submitting ? '正在提交…' : '提交整批' }}</button>
+    </footer>
+    <button v-if="editingMapping && reviewable" class="text-btn" @click="editingMapping=false">返回数据校验</button>
+  </ImportWorkspace>
 </template>
-
-<style scoped>
-.batch-detail {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
-  max-width: 68rem;
-  margin: 2rem auto;
-}
-
-.batch-detail > a { justify-self: start; color: #155562; }
-h1, h2, p { margin: 0; }
-h1 { font-size: 1.75rem; }
-h2 { margin-bottom: .85rem; font-size: 1.15rem; }
-
-.panel, .notice {
-  padding: clamp(1rem, 4vw, 1.5rem);
-  border: 1px solid #dbe3ea;
-  border-radius: .75rem;
-  background: #fff;
-}
-
-.notice {
-  border: 1px solid #eac3be;
-  background: #fff5f4;
-  color: #78251e;
-  overflow-wrap: anywhere;
-}
-
-button {
-  min-height: 2.5rem;
-  padding: .45rem .85rem;
-  border: 1px solid #899bab;
-  border-radius: .375rem;
-  background: #fff;
-  color: inherit;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.primary { border-color: #155562; background: #155562; color: #fff; }
-button:disabled { opacity: .6; cursor: default; }
-:is(button, a):focus-visible { outline: 2px solid #155562; outline-offset: 2px; }
-.notice button { margin-top: .75rem; }
-.notice a { display: inline-block; margin-top: .75rem; color: #155562; }
-
-.counts, .pagination { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; }
-.counts dd { margin: 0; font-size: 1.25rem; font-weight: 700; }
-.table-scroll { overflow-x: auto; }
-table { width: 100%; min-width: 43rem; border-collapse: collapse; text-align: left; }
-th, td { padding: .65rem .75rem; border-bottom: 1px solid #dbe3ea; vertical-align: top; }
-thead { background: #f5f7fa; }
-th { white-space: nowrap; }
-.fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .25rem .65rem; margin: 0; }
-.fields dd { margin: 0; overflow-wrap: anywhere; }
-.fields + .fields { margin-top: .65rem; }
-.pagination { align-items: center; justify-content: end; margin-top: 1rem; }
-</style>
+<style scoped src="../workspace/assets/icons.css"></style>

@@ -7,7 +7,7 @@ import * as importService from '../services/imports'
 import { useSessionStore } from './session'
 
 const writes = ['upload', 'saveMapping', 'preview', 'confirm', 'submit'] as const
-type Operation = typeof writes[number] | 'list' | 'detail' | 'rows' | 'mapping'
+type Operation = typeof writes[number] | 'list' | 'detail' | 'rows' | 'mapping' | 'headers' | 'tags'
 type RequestState =
   | { status: 'idle' | 'loading' | 'succeeded'; error?: never }
   | { status: 'failed'; error: unknown }
@@ -31,6 +31,7 @@ export const useImportsStore = defineStore('imports', () => {
   const batches = shallowRef<Page<ImportBatchView>>()
   const mapping = shallowRef<MappingView>()
   const rows = shallowRef<Page<ImportRowView>>()
+  const sourceHeaders = shallowRef<(string | null)[]>()
   const originalFile = shallowRef<File>()
   const hasFile = computed(() => originalFile.value !== undefined)
   const revision = computed(() => batch.value?.revision)
@@ -41,10 +42,62 @@ export const useImportsStore = defineStore('imports', () => {
     confirm: { status: 'idle' },
     list: { status: 'idle' },
     mapping: { status: 'idle' },
+    headers: { status: 'idle' },
+    tags: { status: 'idle' },
     detail: { status: 'idle' },
     rows: { status: 'idle' },
     submit: { status: 'idle' },
   })
+  const tagSuggestions = shallowRef<importService.SkillTagSuggestion[]>([])
+  const hasTagEvidence = ref(false)
+  const tagMappingReady = computed(() => {
+    const targets = mapping.value?.columns.map(column => {
+      if (column.confirmed || column.targetField) return column.targetField
+      const header = sourceHeaders.value?.[column.sourceIndex - 1]?.trim()
+      if (header === '职位描述' || header === '岗位职责') return 'descriptionExcerpt'
+      if (header === '任职要求') return 'skillRequirements'
+      return null
+    }) ?? []
+    const unique = (name: string) => targets.filter(target => target === name).length === 1
+    return unique('descriptionExcerpt') || (unique('sourceChannel') && unique('skillRequirements'))
+  })
+
+  async function matchTags() {
+    const file = originalFile.value
+    const view = mapping.value
+    if (!file || !view || !tagMappingReady.value || requests.tags.status === 'loading') return
+    try {
+      await run('tags', async (scope, token) => {
+        const pending = requests.tags
+        const suggestions = new Map<string, importService.SkillTagSuggestion>()
+        let offset: number | null = 0
+        let snapshot: string | undefined
+        let hasEvidence = false
+        do {
+          const page = await importService.matchImportTags(scope, view.batchId, view.revision, file, token, offset, snapshot)
+          if (requests.tags !== pending) throw new Error('标签匹配请求已失效')
+          for (const tag of page.tags) suggestions.set(JSON.stringify([tag.term, tag.label]), tag)
+          offset = page.next
+          snapshot = page.snapshot
+          hasEvidence = page.hasEvidence
+        } while (offset !== null)
+        return { tags: Array.from(suggestions.values()), hasEvidence }
+      }, result => {
+        tagSuggestions.value = result.tags
+        hasTagEvidence.value = result.hasEvidence
+      })
+    } catch {
+      // run exposes the current failure and invalidates obsolete requests.
+    }
+  }
+  watch([originalFile, () => mapping.value?.batchId, () => mapping.value?.revision, tagMappingReady, sourceHeaders],
+    ([file, id, rev, ready, headers]) => {
+      requests.tags = { status: 'idle' }
+      tagSuggestions.value = []
+      hasTagEvidence.value = false
+      if (file && id && rev && ready && headers) void matchTags()
+    })
+
   const submitConflictCode = computed(() => {
     const { error } = requests.submit
     if (error instanceof HttpError && error.status === 409) return error.code
@@ -67,6 +120,8 @@ export const useImportsStore = defineStore('imports', () => {
 
   function leaveBatch(id?: string) {
     originalFile.value = undefined
+    sourceHeaders.value = undefined
+    requests.headers = { status: 'idle' }
     clearBatch(id)
     for (const operation of writes) requests[operation] = { status: 'idle' }
   }
@@ -143,9 +198,14 @@ export const useImportsStore = defineStore('imports', () => {
   }
 
   // Implements: [AC-02] [AC-18]
-  function upload(file: File): Promise<void> {
-    return run('upload', (scope, token) => importService.uploadImportBatch(scope, file, token),
+  async function upload(file: File, sheetIndex?: number): Promise<string[] | undefined> {
+    let worksheets: string[] | undefined
+    await run('upload', (scope, token) => importService.uploadImportBatch(scope, file, token, sheetIndex),
       (result, scope) => {
+        if ('worksheets' in result) {
+          worksheets = result.worksheets
+          return
+        }
         receiveWrittenBatch(result, scope, undefined, file)
         requests.submit = { status: 'idle' }
       }, (error) => {
@@ -156,6 +216,7 @@ export const useImportsStore = defineStore('imports', () => {
           requests.submit = { status: 'idle' }
         }
       })
+    return worksheets
   }
 
   function loadBatches(page: PageRequest): Promise<void> {
@@ -214,6 +275,18 @@ export const useImportsStore = defineStore('imports', () => {
     }, (error) => receiveRevisionFailure(error, id))
   }
 
+  async function loadHeaders(file = originalFile.value) {
+    const current = batch.value
+    if (!file || !current) return
+    sourceHeaders.value = undefined
+    originalFile.value = undefined
+    await run('headers', (scope, token) => importService.readSourceHeaders(scope, current.id, current.revision, file, token),
+      headers => {
+        sourceHeaders.value = headers
+        originalFile.value = file
+      }, receiveQueryFailure)
+  }
+
   async function saveMapping(columns: SaveMappingRequest['columns']): Promise<void> {
     const current = batch.value
     if (!current) throw new Error('请先查询导入批次')
@@ -246,10 +319,15 @@ export const useImportsStore = defineStore('imports', () => {
     return run('preview', (scope, token) => {
       originalFile.value = file
       return importService.previewImportBatch(scope, current.id, file, current.revision, token)
-    }, (result, scope) => receiveWrittenBatch(result, scope, current.id), (error) => {
+    }, (result, scope) => {
+      receiveWrittenBatch(result, scope, current.id)
+    }, (error) => {
       receiveRevisionFailure(error, current.id)
       if (!(error instanceof HttpError)) return
-      if (error.code === 'FILE_MISMATCH') originalFile.value = undefined
+      if (error.code === 'FILE_MISMATCH') {
+        originalFile.value = undefined
+        sourceHeaders.value = undefined
+      }
       if (error.status === 422 && error.code !== 'MISSING_REQUIRED_MAPPING') {
         originalFile.value = undefined
         clearBatchResult(error.batchId)
@@ -301,6 +379,6 @@ export const useImportsStore = defineStore('imports', () => {
       })
   }
 
-  return { scopeId, batchId, batch, batches, rows, mapping, loadMapping, revision, requests, submitConflictCode, hasFile,
+  return { tagSuggestions, tagMappingReady, hasTagEvidence, matchTags, sourceHeaders, loadHeaders, scopeId, batchId, batch, batches, rows, mapping, loadMapping, revision, requests, submitConflictCode, hasFile,
     upload, loadBatches, loadBatch, loadRows, saveMapping, preview, saveConfirmations, submit, leaveImport }
 })

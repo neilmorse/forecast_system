@@ -46,5 +46,5 @@ async function publications(scope: string, token: string) {
 <style scoped>
 h1 { font-size: 26px; margin: 0 0 16px; }
 .overview { display: grid; margin-top: 16px; grid-template-columns: minmax(0,2fr) minmax(270px,1fr); gap: 16px; }
-@media (max-width: 680px) { .overview { grid-template-columns: 1fr; } }
+@container (max-width: 680px) { .overview { grid-template-columns: 1fr; } }
 </style>

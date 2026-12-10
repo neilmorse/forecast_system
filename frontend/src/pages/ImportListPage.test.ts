@@ -67,6 +67,24 @@ describe('批次列表与上传', () => {
     return view
   }
 
+  it('[AC-38] 上传多工作表后先选择工作表，再发送选定索引进入映射', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json(empty))
+    const page = await open()
+    const workbook = new File(['book'], '招聘.xlsx')
+    await chooseFile(page, workbook)
+    fetchMock.mockResolvedValueOnce(Response.json({ worksheets: ['一月', '二月'] }))
+    await page.get('form').trigger('submit')
+    await flushPromises()
+    const selector = page.get('#import-sheet')
+    await selector.setValue('1')
+    fetchMock.mockResolvedValueOnce(Response.json(mappingRequired))
+    await page.get('form').trigger('submit')
+    await flushPromises()
+    const uploads = fetchMock.mock.calls.filter(([url, options]) => url === apiPath && options?.method === 'POST')
+    expect(uploads).toHaveLength(2)
+    expect((uploads[1][1]?.body as FormData).get('sheetIndex')).toBe('1')
+  })
+
   function pendingResponse() {
     let complete!: (response: Response) => void
     fetchMock.mockReturnValueOnce(new Promise((resolve) => { complete = resolve }))
@@ -192,7 +210,7 @@ describe('批次列表与上传', () => {
     await follow(page, publications)
     expect(page.text()).toContain(publication.detail.fields.jobTitle)
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      `${apiPath}?page=1&size=20`, `${apiPath}/${item.id}`, `${apiPath}/${item.id}/rows?page=1&size=20`,
+      `${apiPath}?page=1&size=20`, `${apiPath}/${item.id}`, `${apiPath}/${item.id}/rows?page=1&size=20`, `${apiPath}?page=1&size=4`,
       `/api${publications}?page=1&size=20`,
     ])
   })
@@ -278,7 +296,7 @@ describe('批次列表与上传', () => {
   it.each([
     ['valid.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
     ['valid.csv', 'text/csv'],
-  ])('[AC-02] 上传 %s 时只发送一次，并打开服务端返回的批次 ID', async (name, type) => {
+  ])('[AC-02] 上传 %s 只建一个批次，并自动回显原文件表头', async (name, type) => {
     fetchMock.mockResolvedValueOnce(Response.json(empty))
     const page = await open()
     const file = new File(['synthetic'], name, { type })
@@ -288,6 +306,7 @@ describe('批次列表与上传', () => {
     const created = { ...mappingRequired, id: '9007199254740993' }
     fetchMock.mockResolvedValueOnce(Response.json(created))
     fetchMock.mockResolvedValueOnce(Response.json({ ...mapping, batchId: created.id }))
+    fetchMock.mockResolvedValueOnce(Response.json([null, null, null, null, null, "原文件自定义表头"]))
     try {
       await submitUpload(page)
       expect(page.text()).toContain('正在上传')
@@ -303,7 +322,8 @@ describe('批次列表与上传', () => {
 
     expect(router.currentRoute.value.path).toBe(`${listPath}/${created.id}`)
     expect(page.text()).toContain('待确认映射')
-    const writes = fetchMock.mock.calls.filter(([, request]) => request?.method === 'POST')
+    expect(page.text()).toContain('第 6 列 · 原文件自定义表头')
+    const writes = fetchMock.mock.calls.filter(([url, request]) => url === apiPath && request?.method === 'POST')
     expect(writes).toHaveLength(1)
     const [url, request] = writes[0]
     expect(url).toBe(apiPath)

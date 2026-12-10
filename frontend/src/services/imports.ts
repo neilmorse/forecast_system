@@ -110,6 +110,38 @@ function mapMapping(value: unknown, expectedBatchId: string): MappingView {
 }
 
 // Implements: [AC-24] [AC-27]
+export async function readSourceHeaders(scopeId: string, id: string, revision: string, file: File, accessToken: string) {
+  const body = new FormData()
+  body.append('file', file)
+  body.append('revision', revision)
+  const result = await request(`${importBatchesPath(scopeId)}/${encodeURIComponent(id)}/mapping`, { method: 'POST', body, accessToken })
+  if (!Array.isArray(result) || !result.every(value => value === null || typeof value === 'string')) invalidResponse('sourceHeaders')
+  return result as (string | null)[]
+}
+
+export interface SkillTagSuggestion { term: string; label: string }
+
+export async function matchImportTags(scope: string, id: string, revision: string, file: File, token: string,
+  offset: number, snapshot?: string) {
+  const body = new FormData()
+  body.append('file', file)
+  body.append('revision', revision)
+  body.append('offset', String(offset))
+  if (snapshot) body.append('snapshot', snapshot)
+  const result = responseRecord(await request(`${importBatchesPath(scope)}/${encodeURIComponent(id)}/skill-tags`,
+    { method: 'POST', body, accessToken: token }), 'ImportTags')
+  if (!Array.isArray(result.tags) || typeof result.hasEvidence !== 'boolean' || typeof result.snapshot !== 'string'
+      || (result.next !== null && (typeof result.next !== 'number' || !Number.isSafeInteger(result.next) || result.next <= offset))) {
+    invalidResponse('ImportTags')
+  }
+  const tags = result.tags.map(value => {
+    const { term, label } = responseRecord(value, 'ImportTag')
+    if (typeof term !== 'string' || typeof label !== 'string' || !term || !label) invalidResponse('ImportTag')
+    return { term, label }
+  })
+  return { tags, next: result.next, snapshot: result.snapshot, hasEvidence: result.hasEvidence }
+}
+
 export async function getImportMapping(scopeId: string, batchId: string, accessToken: string): Promise<MappingView> {
   const path = `${importBatchesPath(scopeId)}/${encodeURIComponent(batchId)}/mapping` as const
   return mapMapping(await request(path, { accessToken }), batchId)
@@ -132,14 +164,22 @@ export async function previewImportBatch(
   body.append('file', file)
   body.append('revision', revision)
   const path = `${importBatchesPath(scopeId)}/${encodeURIComponent(batchId)}/preview` as const
-  return mapImportBatch(await request(path, { method: 'POST', accessToken, body }))
+  const result = responseRecord(await request(path, { method: 'POST', accessToken, body }), 'ImportPreview')
+  return mapImportBatch(result)
 }
 
 // Implements: [REQ-02] [AC-02] [AC-18]
-export async function uploadImportBatch(scopeId: string, file: File, accessToken: string): Promise<ImportBatchView> {
+export async function uploadImportBatch(scopeId: string, file: File, accessToken: string, sheetIndex?: number): Promise<ImportBatchView | { worksheets: string[] }> {
   const body = new FormData()
   body.append('file', file)
-  return mapImportBatch(await request(importBatchesPath(scopeId), { method: 'POST', accessToken, body }))
+  if (sheetIndex !== undefined) body.append('sheetIndex', String(sheetIndex))
+  const response = responseRecord(await request(importBatchesPath(scopeId), { method: 'POST', accessToken, body }), 'Upload')
+  if ('worksheets' in response) {
+    const names = response.worksheets
+    if (!Array.isArray(names) || names.length < 2 || !names.every(name => typeof name === 'string')) invalidResponse('worksheets')
+    return { worksheets: names }
+  }
+  return mapImportBatch(response)
 }
 
 // Implements: [REQ-02] [AC-02]

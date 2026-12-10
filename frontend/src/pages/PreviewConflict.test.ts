@@ -85,7 +85,7 @@ describe('预览过期与批次修订冲突', () => {
     expect(view.text()).toMatch(/生效新增\s*0/)
     expect(view.text()).not.toContain('合成企业甲')
     expect(requested()).toEqual([
-      ['POST', `${apiBatch}/submit`], ['GET', apiBatch], ['GET', `${apiBatch}/rows${pageQuery}`],
+      ['POST', `${apiBatch}/submit`], ['GET', apiBatch], ['GET', `${apiBatch}/rows${pageQuery}`], ['GET', `${apiList}?page=1&size=4`],
     ])
 
     fetchMock.mockResolvedValueOnce(Response.json(emptyPage))
@@ -95,7 +95,7 @@ describe('预览过期与批次修订冲突', () => {
     expect(router.currentRoute.value.path).toBe(listPath)
     const form = view.get('form')
     expect(form.get('button[type="submit"]').attributes('disabled')).toBeDefined()
-    expect(requested().slice(3)).toEqual([['GET', `${apiList}${pageQuery}`]])
+    expect(requested().slice(4)).toEqual([['GET', `${apiList}${pageQuery}`]])
 
     const next = { ...batch.ready, id: '43' }
     fetchMock.mockResolvedValueOnce(Response.json(next, { status: 201 }))
@@ -111,10 +111,10 @@ describe('预览过期与批次修订冲突', () => {
     expect(router.currentRoute.value.path).toBe(`${listPath}/${next.id}`)
     expect(view.find('[role="alert"]').exists()).toBe(false)
     expect(view.text()).toContain(`批次 ID ${next.id}`)
-    expect(requested().slice(4)).toEqual([
-      ['POST', apiList], ['GET', `${apiList}/${next.id}`], ['GET', `${apiList}/${next.id}/rows${pageQuery}`],
+    expect(requested().slice(5)).toEqual([
+      ['POST', apiList], ['GET', `${apiList}/${next.id}`], ['GET', `${apiList}/${next.id}/rows${pageQuery}`], ['GET', `${apiList}?page=1&size=4`],
     ])
-    expect((fetchMock.mock.calls[4]?.[1]?.body as FormData).get('file')).toBe(file)
+    expect((fetchMock.mock.calls[5]?.[1]?.body as FormData).get('file')).toBe(file)
   })
 
   it('[AC-23] 旧修订号刷新同一批次，重新核对后以当前修订号显式提交', async () => {
@@ -143,14 +143,14 @@ describe('预览过期与批次修订冲突', () => {
     expect(view.text()).not.toContain('合成企业甲')
     expect(action('提交整批')?.attributes('disabled')).toBeUndefined()
     expect(requested()).toEqual([
-      ['POST', `${apiBatch}/submit`], ['GET', apiBatch], ['GET', `${apiBatch}/rows${pageQuery}`],
+      ['POST', `${apiBatch}/submit`], ['GET', apiBatch], ['GET', `${apiBatch}/rows${pageQuery}`], ['GET', `${apiList}?page=1&size=4`],
     ])
 
     fetchMock.mockResolvedValueOnce(Response.json({ ...batch.committed, revision: refreshed.revision }))
     fetchMock.mockResolvedValueOnce(Response.json(latestRows))
     await click('提交整批')
 
-    expect(fetchMock.mock.calls[3]?.[1]?.body).toBe(JSON.stringify({ revision: refreshed.revision }))
+    expect(fetchMock.mock.calls[4]?.[1]?.body).toBe(JSON.stringify({ revision: refreshed.revision }))
     expect(view.text()).toContain('导入成功')
   })
 
