@@ -1,4 +1,5 @@
 .talent-theme {
+  container-type: inline-size;
   display: block;
   min-height: 100vh;
   color-scheme: light;
@@ -357,6 +358,7 @@ a:hover {
 }
 .login-right {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: 28px;
 }
@@ -418,7 +420,7 @@ a:hover {
 }
 .shell {
   display: grid;
-  grid-template-columns: 232px minmax(0, 1fr);
+  grid-template-columns: clamp(12rem, 16%, 14.5rem) minmax(0, 1fr);
   min-height: 100vh;
 }
 .sidebar {
@@ -434,9 +436,9 @@ a:hover {
   z-index: 5;
 }
 .side-brand {
-  height: 64px;
+  min-height: 64px;
   flex: none;
-  padding: 9px 20px;
+  padding: 9px clamp(10px, 1cqi, 20px);
   border-bottom: 1px solid #ffffff1a;
 }
 .school-card,
@@ -511,6 +513,8 @@ a:hover {
   margin-right: 4px;
 }
 .workspace {
+  overflow-wrap: anywhere;
+  container-type: inline-size;
   min-width: 0;
 }
 .topbar {
@@ -541,7 +545,7 @@ a:hover {
 .topbar .role {
   font-size: 12px;
   margin: 0;
-  max-width: 150px;
+  white-space: nowrap;
 }
 .avatar {
   display: inline-grid;
@@ -553,9 +557,20 @@ a:hover {
   color: #195b92;
   font-weight: 650;
 }
-.mobile-menu,
-.sidebar-close {
-  display: none;
+.role-list { position: relative; }
+.role-list summary { cursor: pointer; }
+.role-list summary::after { content: '▾'; }
+.role-list ul {
+  position: absolute;
+  right: 0;
+  z-index: 3;
+  width: max-content;
+  margin: 4px 0 0;
+  padding: 8px 14px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: white;
 }
 .content {
   max-width: 1576px;
@@ -1024,7 +1039,7 @@ dialog::backdrop {
 .backdrop {
   display: none;
 }
-@media (min-width: 1600px) {
+@container (min-width: 1600px) {
   .dash-major > .panel {
     min-height: 460px;
   }
@@ -1035,10 +1050,7 @@ dialog::backdrop {
     gap: 7px;
   }
 }
-@media (max-width: 1200px) {
-  .shell {
-    grid-template-columns: 202px minmax(0, 1fr);
-  }
+@container (max-width: 1200px) {
   .content {
     padding: 20px;
   }
@@ -1052,42 +1064,23 @@ dialog::backdrop {
     padding: 32px;
   }
 }
-@media (max-width: 950px) {
-  .shell {
-    display: block;
-  }
-  .sidebar {
-    position: fixed;
-    inset: 0 auto 0 0;
-    width: 232px;
-    transform: translateX(-104%);
-    transition: transform 0.15s;
-  }
-  .shell.menu-open .sidebar {
-    transform: none;
-  }
-  .shell.menu-open .backdrop {
-    display: block;
-    position: fixed;
-    inset: 0;
-    background: #0b274859;
-    border: 0;
-    z-index: 4;
-  }
-  .mobile-menu,
-  .sidebar-close {
-    display: inline-flex;
-  }
-  .sidebar-close {
-    margin-left: auto;
-    color: white;
-    border: 0;
-    padding: 4px;
-  }
-  .side-brand {
-    display: flex;
-    align-items: center;
-  }
+.shell.compact-nav { grid-template-columns: minmax(0, 1fr); }
+.compact-nav .sidebar {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: min(232px, 100%);
+}
+.compact-nav .backdrop {
+  display: block;
+  position: fixed;
+  inset: 0;
+  background: #0b274859;
+  border: 0;
+  z-index: 4;
+}
+.compact-nav .side-brand { display: flex; align-items: center; }
+.sidebar-close { margin-left: auto; color: white; border: 0; padding: 4px; }
+@container (max-width: 950px) {
   .content {
     padding: 20px;
   }
@@ -1113,7 +1106,7 @@ dialog::backdrop {
     margin-left: 0;
   }
 }
-@media (max-width: 700px) {
+@container (max-width: 700px) {
   .login {
     display: flex;
     flex-direction: column;
@@ -1156,7 +1149,7 @@ dialog::backdrop {
     margin-bottom: 14px;
   }
   .kpis {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
   }
   .major,
   .thirds,
@@ -1282,14 +1275,7 @@ dialog::backdrop {
 .stack > * {
   min-width: 0;
 }
-@media (max-width: 950px) {
-  .sidebar {
-    visibility: hidden;
-  }
-  .shell.menu-open .sidebar {
-    visibility: visible;
-  }
-}
-@media (max-width: 540px) {
+@container (max-width: 540px) {
   .topbar { flex-wrap: wrap; }
+  .role-list ul { left: 0; right: auto; }
 }

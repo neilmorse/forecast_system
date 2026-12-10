@@ -1,0 +1,161 @@
+/* Shared geometry for the authenticated workspace. The login screen has its own layout. */
+html:has(.official-workspace) { overflow-y: scroll; }
+.official-workspace {
+  --header-height: 50px;
+  --control-height: 30px;
+  --card-gap: 12px;
+  --content-inset: clamp(18px, 4vw, 72px);
+  --metric-height: 106px;
+}
+.official-workspace .shell:not(.compact-nav) {
+  grid-template-columns: clamp(164px, 12.1%, 232px) minmax(0, 1fr);
+}
+.official-workspace .side-brand,
+.official-workspace .topbar { min-height: var(--header-height); }
+.official-workspace .side-brand { padding: 5px 12px; }
+.official-workspace .brand img { width: 28px; height: 28px; }
+.official-workspace .brand strong { font-size: 14px; }
+.official-workspace .brand small { font-size: 8px; line-height: 1.2; }
+.official-workspace .school-card { margin: 10px; padding: 8px; gap: 5px; font-size: 10px; }
+.official-workspace .school-card small { font-size: 8px; }
+.official-workspace .school-card .ico { width: 13px; height: 13px; }
+.official-workspace .navgroup { padding: 0 9px; }
+.official-workspace .navgroup h2 { font-size: 9px; margin: 10px 8px 6px; }
+.official-workspace .navlink { font-size: 11px; min-height: 32px; padding: 6px 9px; gap: 7px; }
+.official-workspace .unavailable { color: #adbfce; }
+.official-workspace .unavailable:hover { background: transparent; }
+.official-workspace .unavailable small { margin-left: auto; white-space: nowrap; font-size: 8px; }
+.official-workspace .topbar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: 5px clamp(12px, 1.5vw, 24px);
+}
+.official-workspace .topbar .actions { gap: 6px; }
+.official-workspace .crumb,
+.official-workspace .topstatus { font-size: 10px; line-height: 15px; }
+.official-workspace .topstatus { margin-top: 2px; }
+.official-workspace .topbar :is(.btn,.iconbtn,.avatar,.course-search,.report-search) {
+  box-sizing: border-box;
+  height: var(--control-height);
+  min-height: var(--control-height);
+  padding: 4px 9px;
+  font-size: 11px;
+  line-height: 18px;
+}
+.official-workspace .topbar .avatar { width: var(--control-height); }
+.official-workspace :is(.course-search,.report-search) { width: 170px; background: #f8fafc; }
+.official-workspace .content {
+  width: 100%;
+  max-width: 1576px;
+  padding: 16px var(--content-inset) 26px;
+}
+
+/* Different modules keep their own grids and content, sharing the same type and control scale. */
+.official-workspace .workspace .content :is(.dashboard,.industry,.flow,.courses,.reports,.import-ui,.management) {
+  font-size: 13px;
+  line-height: 1.55;
+}
+.official-workspace .workspace .content :is(.page-head,.import-head,.mg-heading) {
+  align-items: flex-start;
+  min-height: 0;
+  padding-block: 0;
+}
+.official-workspace .workspace .content h1 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 30px;
+  letter-spacing: -.03em;
+}
+.official-workspace .workspace .content :is(.page-head,.mg-heading,.import-head) :is(.kicker,.eyebrow) {
+  min-height: 18px;
+  margin: 0 0 6px;
+  font-size: 10px;
+  line-height: 14px;
+}
+.official-workspace .workspace .content :is(.page-head,.mg-heading,.import-head) :is(.kicker,.eyebrow) > :first-child {
+  font-size: 10px;
+  line-height: 14px;
+  padding: 2px 6px;
+  margin: 0;
+}
+.official-workspace .workspace .content :is(.page-head,.mg-heading,.import-head) p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 18px;
+}
+.official-workspace .workspace .content :is(.btn,.ibtn,.mg-actions button) {
+  min-height: var(--control-height);
+  padding: 5px 10px;
+  font-size: 12px;
+  line-height: 18px;
+}
+.official-workspace .workspace .content :is(.btn,.ibtn,.mg-actions button) .ico {
+  width: 14px;
+  height: 14px;
+}
+.official-workspace .workspace .content :is(.kpis,.import-stats,.report-kpis,.courses .stats) {
+  gap: var(--card-gap);
+}
+.official-workspace .workspace .content :is(.kpis .kpi,.import-stats article,.report-kpis article,.courses .stats > div) {
+  min-height: var(--metric-height);
+  padding: 12px 14px;
+  border-radius: 5px;
+}
+.official-workspace .workspace .content :is(.kpi-label,.import-stats article > div,.report-kpis article header,.courses .stats span) {
+  font-size: 11px;
+  line-height: 16px;
+}
+.official-workspace .workspace .content :is(.kpi-value,.report-kpis article > div) { margin: 4px 0; }
+.official-workspace .workspace .content :is(.kpi-value,.import-stats,.report-kpis,.courses .stats) strong {
+  font-size: 24px;
+  line-height: 30px;
+  font-variant-numeric: tabular-nums;
+}
+.official-workspace .workspace .content .courses .stats strong { margin: 4px 0; }
+.official-workspace .workspace .content .kpi .iconbox { width: 20px; height: 20px; }
+.official-workspace .workspace .content :is(.kpi-note,.import-stats article p,.report-kpis article small,.courses .stats small) {
+  font-size: 11px;
+  line-height: 16px;
+}
+.official-workspace .workspace .content :is(.panel-h,.section-heading,.mg-card > header,.mg-side,.task-head,.catalog header) h2 {
+  font-size: 14px;
+  line-height: 20px;
+}
+.official-workspace .workspace .content :is(.filterbar,.mg-filters,.system-tools) :is(input,select) {
+  min-height: var(--control-height);
+  font-size: 12px;
+  line-height: 18px;
+}
+.official-workspace .workspace .content table :is(th,td) {
+  padding: 7px 9px;
+  font-size: 12px;
+  line-height: 18px;
+}
+.official-workspace .workspace .content table th { font-size: 11px; }
+@container (max-width: 950px) {
+  .official-workspace .content { --metric-height: 122px; padding-inline: 14px; }
+}
+@container (max-width: 760px) {
+  .official-workspace :is(.course-search,.report-search,.topbar .utility-search) { display: none; }
+  .official-workspace .workspace .content :is(.page-head,.mg-heading,.import-head) {
+    flex-direction: column;
+    gap: 8px;
+  }
+}
+@container (max-width: 540px) {
+  .official-workspace .topbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 4px;
+    padding-inline: 8px;
+  }
+  .official-workspace .topbar .actions { justify-content: flex-end; }
+  .official-workspace .topbar .avatar { display: none; }
+}
+@container (max-width: 520px) {
+  .official-workspace .workspace .content :is(.kpis,.import-stats,.report-kpis,.courses .stats) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+}

@@ -35,5 +35,4 @@ body {
   font: 1rem/1.5 system-ui, sans-serif;
 }
 
-main { padding: 0 clamp(1rem, 5vw, 3rem); }
 </style>

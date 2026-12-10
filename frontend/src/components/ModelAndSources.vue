@@ -3,8 +3,9 @@ import { ref, watch } from 'vue'
 import { request } from '../api/http'
 import { importFieldLabel } from './import-labels'
 import { useSessionStore } from '../stores/session'
-interface Policy { id:string; version:string; name:string; availableFields:string[]; teachingFields:string[]; modelFields:string[] }
+interface Policy { originalAvailable:boolean;leadVerifyOriginal:boolean; id:string; version:string; name:string; availableFields:string[]; teachingFields:string[]; modelFields:string[] }
 interface Config { version:string; model:string; endpoint:string }
+const emit=defineEmits<{updated:[]}>()
 const props = defineProps<{ scope:string; pane:'sources'|'model' }>()
 const session = useSessionStore()
 const model = ref<Config>()
@@ -44,9 +45,9 @@ async function save(policy?:Policy) {
   try {
     const path = policy ? `source-policies/${policy.id}` : 'model-config'
     await request(`/scopes/${props.scope}/${path}`, {accessToken:session.accessToken,method:'PUT',body:policy ? {
-      version:policy.version, teachingFields:policy.teachingFields, modelFields:policy.modelFields,
+      version:policy.version, leadVerifyOriginal:policy.leadVerifyOriginal, teachingFields:policy.teachingFields, modelFields:policy.modelFields,
     } : model.value})
-    revision.value++
+    revision.value++;emit('updated')
   } catch (e) { error.value=String(e) }
   finally { busy.value=false }
 }
@@ -60,6 +61,7 @@ async function save(policy?:Policy) {
     <details v-for="policy in policies" :key="policy.id"><summary>{{ policy.name }}</summary>
       <fieldset><legend>教学可见字段</legend><label v-for="field in policy.availableFields" :key="field"><input v-model="policy.teachingFields" type="checkbox" :value="field">{{ importFieldLabel(field) }}</label></fieldset>
       <fieldset><legend>获准模型输入</legend><label v-for="field in policy.availableFields" :key="field"><input v-model="policy.modelFields" type="checkbox" :value="field">{{ importFieldLabel(field) }}</label></fieldset>
+      <label v-if="policy.originalAvailable"><input type="checkbox" v-model="policy.leadVerifyOriginal">允许专业负责人核验原始链接</label>
       <button :disabled="busy" @click="save(policy)">保存来源用途</button>
     </details>
   </section>

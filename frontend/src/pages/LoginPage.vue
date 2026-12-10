@@ -147,6 +147,6 @@ async function enterScope() {
 .login-help label {display:flex;align-items:center;gap:6px;margin:0}.login-help input {margin:0;min-height:0}.help {color:var(--blue);border:0}
 .inputwrap:focus-within {outline:2px solid #6198bc}.inputwrap input {outline:0;margin:0;background:transparent;min-width:0}
 .login-note {margin-top:14px}.error {color:var(--red)}.login-intro h1 {font-size:40px;line-height:1.25}
-@media(min-width:1024px){.login-art{padding:48px}.login-intro{padding:0;max-width:none}.login-school{height:27px;padding:4px 12px;border:1px solid #ffffff26}.login-intro h1{margin:24px 0 16px}.login-intro > p{min-height:84px;line-height:28px;color:#a9c5de}.login-stats{max-width:440px;gap:12px;margin-top:40px}.login-stats > div{height:103px}.login-right{padding:0 24px}}
-@media(max-width:1023px){.login{display:block;min-height:100dvh;background:#f3f6fa}.login-art{display:none}.login-right{min-height:100dvh;padding:32px 24px}}
+@container (min-width:1024px){.login-art{padding:48px}.login-intro{padding:0;max-width:none}.login-school{height:27px;padding:4px 12px;border:1px solid #ffffff26}.login-intro h1{margin:24px 0 16px}.login-intro > p{min-height:84px;line-height:28px;color:#a9c5de}.login-stats{max-width:440px;gap:12px;margin-top:40px}.login-stats > div{height:103px}.login-right{padding:0 24px}}
+@container (max-width:1023px){.login{display:block;min-height:100dvh;background:#f3f6fa}.login-art{display:none}.login-right{min-height:100dvh;padding:32px 24px}}
 </style>
