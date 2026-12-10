@@ -15,9 +15,10 @@ export function useWorkflow<T>(resource: string) {
   const loading=ref(false)
   const busy=ref(false)
   const refresh=ref(0)
-  function fail(e:unknown,token:string) {
+  function fail(e:unknown,token:string,onError?: (error: unknown) => void) {
     if (e instanceof HttpError && e.status===401) session.invalidateSession(token)
-    error.value=e instanceof Error ? e.message : '请求失败'
+    if (onError) onError(e)
+    else error.value=e instanceof Error ? e.message : '请求失败'
   }
   watch([path,()=>session.accessToken,refresh],async ([url,token],_,cleanup)=>{
     let active=true
@@ -31,17 +32,18 @@ export function useWorkflow<T>(resource: string) {
     } catch(e) { if(active) fail(e,token) }
     finally { if(active) loading.value=false }
   },{immediate:true})
-  async function write(id:string|undefined,body:object) {
+  async function write(id:string|undefined,body:object,onError?: (error: unknown) => void) {
     const token=session.accessToken
     if (!token || busy.value) return false
     const url=path.value
-    busy.value=true; error.value=''
+    busy.value=true
+    if (!onError) error.value=''
     try {
       await request(id ? `${url}/${id}` : url,{method:id?'PUT':'POST',body,accessToken:token})
       if(url!==path.value || token!==session.accessToken) return false
       refresh.value++
       return true
-    } catch(e) { if(url===path.value && token===session.accessToken) fail(e,token); return false }
+    } catch(e) { if(url===path.value && token===session.accessToken) fail(e,token,onError); return false }
     finally { busy.value=false }
   }
   return { rows,error,loading,busy,refresh,write,path,session,route }

@@ -2,18 +2,29 @@
 import WorkflowMetrics from './WorkflowMetrics.vue'
 import { computed,ref,watch } from 'vue'
 import { useWorkflow,statusName } from './useWorkflow'
+import { HttpError } from '../../api/http'
 interface Suggestion { id:string; publicationId:string; title:string; body:string; status:string; reason:string|null; version:string }
 const {rows,error,loading,busy,refresh,write,session,route}=useWorkflow<Suggestion>('suggestions')
 const lead=computed(()=>session.session?.roles.includes('PROGRAM_LEAD'))
 const selected=computed(()=>rows.value.find(item=>item.id===route.query.id))
 const evidence=ref(''),title=ref(''),body=ref(''),reason=ref(''),course=ref('')
-watch(()=>[route.params.scopeId,route.query.publication],()=>{evidence.value=String(route.query.publication??'');title.value='';body.value=''}, {immediate:true})
-watch(()=>route.query.id,()=>{reason.value='';course.value=''})
+const createError=ref(''), decisionError=ref(''), created=ref(false)
+watch([()=>route.params.scopeId,()=>route.query.publication],()=>{evidence.value=String(route.query.publication??'');title.value='';body.value='';createError.value='';created.value=false}, {immediate:true})
+watch([()=>route.params.scopeId,()=>route.query.id],()=>{reason.value='';course.value='';decisionError.value=''})
 async function create() {
-  if (await write(undefined,{publicationId:evidence.value,title:title.value,body:body.value})) {title.value='';body.value=''}
+  createError.value=''; created.value=false
+  const publicationId=evidence.value
+  if (await write(undefined,{publicationId,title:title.value,body:body.value}, e=>{
+    createError.value=e instanceof HttpError && e.status===404
+      ? `当前范围没有可引用的发布 ${publicationId}。请核对编号，或从获准岗位中选择依据。`
+      : e instanceof Error ? e.message : '创建建议失败，请重试。'
+  })) {title.value='';body.value='';created.value=true}
 }
 async function decide(action:string) {
-  if(selected.value) await write(selected.value.id,{action,reason:reason.value,course:course.value,version:selected.value.version})
+  decisionError.value=''
+  if(selected.value) await write(selected.value.id,{action,reason:reason.value,course:course.value,version:selected.value.version}, e=>{
+    decisionError.value=e instanceof HttpError && e.status===404 ? '当前范围无法裁决这条建议。' : e instanceof Error ? e.message : '保存裁决失败，请重试。'
+  })
 }
 const scopeLabel=computed(()=>session.session?.scopes.find(s=>s.id===route.params.scopeId)?.label)
 const evidenceIds=computed(()=>new Set(rows.value.map(row=>row.publicationId)))
@@ -35,12 +46,15 @@ const visible=computed(()=>rows.value.filter(r=>!filter.value||r.status===filter
       <p>{{ item.body }}</p><footer class="spread"><small>岗位依据 · 发布 {{item.publicationId}}</small><RouterLink class="btn" :to="{query:{id:item.id}}">查看裁决记录</RouterLink></footer><template v-if="selected?.id===item.id"><p>依据发布编号 {{ item.publicationId }}</p><p v-if="item.reason">裁决理由 · {{ item.reason }}</p>
         <form v-if="lead && item.status==='PROPOSED'" @submit.prevent="decide('ACCEPT')"><label>裁决理由<textarea v-model.trim="reason" required /></label>
           <label>涉及课程（选填）<input v-model.trim="course" maxlength="191"></label><div class="actions"><button :disabled="busy">采纳建议</button>
-          <button type="button" :disabled="busy || !reason" @click="decide('RETURN')">退回建议</button></div></form>
+          <button type="button" :disabled="busy || !reason" @click="decide('RETURN')">退回建议</button></div><p v-if="decisionError" role="alert">{{decisionError}}</p></form>
       </template></article>
   <p v-if="rows.length && !visible.length">该状态暂无建议。</p></section>
-<aside><section><h2>本轮建议依据</h2><div class="spread"><span>引用的招聘发布</span><b>{{loading||error?'—':evidenceIds.size}} 条</b></div><div class="source-line"><RouterLink :to="{name:'industry-analysis',params:route.params}">查阅岗位与技能证据 →</RouterLink></div></section><section><h2>评审进度</h2><div v-for="c in counts.slice(1)" :key="c.label" class="progress-row"><div class="spread"><span>{{c.label}}</span><b>{{c.value??'—'}}</b></div><div class="track"><i :style="{width:rows.length?100*(c.value??0)/rows.length+'%':'0%'}" /></div></div></section><section v-if="lead" id="suggestion-form"><h2>依据岗位提出建议</h2><form @submit.prevent="create">
-    <label>依据发布编号<input v-model.trim="evidence" required pattern="[1-9][0-9]*"></label>
+<aside><section><h2>本轮建议依据</h2><div class="spread"><span>引用的招聘发布</span><b>{{loading||error?'—':evidenceIds.size}} 条</b></div><div class="source-line"><RouterLink :to="{name:'industry-analysis',params:route.params,query:{view:'teaching'}}">查阅岗位与技能证据 →</RouterLink></div></section><section><h2>评审进度</h2><div v-for="c in counts.slice(1)" :key="c.label" class="progress-row"><div class="spread"><span>{{c.label}}</span><b>{{c.value??'—'}}</b></div><div class="track"><i :style="{width:rows.length?100*(c.value??0)/rows.length+'%':'0%'}" /></div></div></section><section v-if="lead" id="suggestion-form"><h2>依据岗位提出建议</h2><form @submit.prevent="create">
+    <label>依据发布编号<input v-model.trim="evidence" required pattern="[1-9][0-9]*" list="cited-publications" placeholder="输入编号或选择已引用的发布" @input="createError='';created=false"></label>
+    <datalist id="cited-publications"><option v-for="id in evidenceIds" :key="id" :value="id">已引用的发布 {{id}}</option></datalist>
+    <RouterLink :to="{name:'industry-analysis',params:route.params,query:{view:'teaching'}}">从获准岗位中选择依据 →</RouterLink>
     <label>建议标题<input v-model.trim="title" required maxlength="191"></label>
     <label>建议内容<textarea v-model.trim="body" required rows="3" maxlength="12000" /></label>
+    <p v-if="createError" role="alert">{{createError}}</p><p v-if="created" role="status">建议已创建。</p>
     <div><button :disabled="busy">创建建议</button></div></form></section></aside></div></div></template>
 <style scoped src="../../workspace/workspace.css"></style><style scoped src="./workflow.css"></style>
