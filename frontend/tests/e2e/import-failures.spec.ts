@@ -187,3 +187,20 @@ for (const format of ['xlsx', 'csv'] as const) {
     expect(snapshot()).toEqual(applied)
   })
 }
+
+test('AC-25 来源取得许可在预览后撤销时，整批提交被拒且正式记录保持原样', async ({ page, baseURL }) => {
+  const origin = loopbackOrigin(baseURL, 'https:')
+  await login(page, origin)
+  const id = await ready(page, origin, 'standard.csv')
+  const before = snapshot()
+  mysql('data_db', 'UPDATE scope_source_policy SET can_acquire=0 WHERE scope_id=101 AND source_id=201')
+  try {
+    const refusal = await submit(page, origin, id, 403)
+    expect(refusal).toMatchObject({ code: 'FORBIDDEN', issues: [] })
+    expect(refusal.batchId).toBeUndefined()
+    expect(snapshot()).toEqual(before)
+    expect(mysql('data_db', 'SELECT status FROM import_batch WHERE id=' + id)).toBe('READY')
+  } finally {
+    mysql('data_db', 'UPDATE scope_source_policy SET can_acquire=1 WHERE scope_id=101 AND source_id=201')
+  }
+})

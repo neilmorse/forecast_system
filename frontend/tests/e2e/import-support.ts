@@ -87,6 +87,25 @@ export function importDatabase(milestone: 'M1' | 'M2' | 'M3') {
   return { mysql, resetBaseline, formalSnapshot, compose }
 }
 
+// Inspect only whether the isolated runtime has a credential. Never read its value.
+export function verifyModelMode(db: ReturnType<typeof importDatabase>, authorizedRealCall: boolean) {
+  const mode = db.compose('exec', '-T', 'ai-service', 'sh', '-c',
+    'if [ -n "$TOKEASY_API_KEY" ]; then echo configured; else echo empty; fi').trim()
+  if (mode !== (authorizedRealCall ? 'configured' : 'empty')) {
+    throw new Error('独立栈的模型凭据状态与本次授权不一致，请核对验收环境')
+  }
+}
+
+// Additional single-role accounts inherit the synthetic teacher's credential and scope.
+export function addRoleAccount(db: ReturnType<typeof importDatabase>, role: 'PROGRAM_LEAD' | 'AUDITOR' | 'SYSTEM_ADMIN') {
+  const id = { SYSTEM_ADMIN: 20101, AUDITOR: 20102, PROGRAM_LEAD: 20103 }[role]
+  const username = teacher.username + '-' + role.toLowerCase()
+  db.mysql('user_db', `INSERT INTO user_account(id,username,password_hash,status)
+    SELECT ${id},'${username}',password_hash,'ACTIVE' FROM user_account WHERE id=${teacher.id};
+    INSERT INTO user_role VALUES (${id},'${role}'); INSERT INTO scope_grant VALUES (${id},101)`)
+  return { ...teacher, id, username, role }
+}
+
 export function gatewayResponse(page: Page, origin: string, path: string, method: string) {
   return page.waitForResponse((response) => {
     const url = new URL(response.url())
@@ -99,8 +118,7 @@ export async function gatewayStatus(response: Response, status: number) {
   expect(await response.headerValue('x-request-id')).toBeTruthy()
 }
 
-export async function login(page: Page, origin: string, account = analyst): Promise<LoginResponse> {
-  await page.goto(`${origin}/login`)
+export async function submitLogin(page: Page, origin: string, account = analyst): Promise<LoginResponse> {
   await page.getByLabel('用户名').fill(account.username)
   await page.getByLabel('密码').fill(environment(account.passwordEnv))
   const loggedIn = gatewayResponse(page, origin, '/api/session', 'POST')
@@ -110,6 +128,12 @@ export async function login(page: Page, origin: string, account = analyst): Prom
   const session: LoginResponse = await response.json()
   expect(session.session.userId).toBe(String(account.id))
   expect(session.session.scopes.map(({ id }) => Number(id))).toEqual(account.scopeIds)
+  return session
+}
+
+export async function login(page: Page, origin: string, account = analyst): Promise<LoginResponse> {
+  await page.goto(`${origin}/login`)
+  const session = await submitLogin(page, origin, account)
   if (session.session.scopes.length > 1) {
     await page.getByLabel('授权范围', { exact: true }).selectOption(String(account.scopeIds[0]))
     await page.getByRole('button', { name: '进入范围' }).click()
@@ -164,6 +188,17 @@ export async function preview(page: Page, origin: string, id: string) {
   const result = gatewayResponse(page, origin, `${batchApi}/${id}/preview`, 'POST')
   await page.getByRole('button', { name: '校验预览' }).click()
   return result
+}
+
+export async function importFile(page: Page, origin: string, file: UploadFile) {
+  const batch = await startBatch(page, origin, file)
+  await saveMapping(page, origin, batch.id)
+  await gatewayStatus(await preview(page, origin, batch.id), 200)
+  const done = gatewayResponse(page, origin, batchApi + '/' + batch.id + '/submit', 'POST')
+  await page.getByRole('button', { name: '提交整批' }).click()
+  await gatewayStatus(await done, 200)
+  await expect(page.getByRole('heading', { name: '导入成功' })).toBeVisible()
+  return batch.id
 }
 
 export function batchRow(page: Page, rowNumber: number) {

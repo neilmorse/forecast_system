@@ -35,7 +35,7 @@ test('AC-34 全量招聘发布与已知需求人数按原始月份对账，分�
   await expect(page.getByText('软件测试 · 1 条发布')).toBeVisible()
   await page.getByLabel('发布月份').fill('2026-11')
   await page.getByRole('button', { name: '筛选' }).click()
-  await page.getByRole('link', { name: '测试员', exact: true }).click()
+  await page.getByRole('table', { name: '岗位明细' }).getByRole('link', { name: '测试员', exact: true }).click()
   await expect(page.getByRole('region', { name: '岗位证据' })).toContainText('000000004')
   await expect(page).toHaveURL(/month=2026-11/)
   for (const width of [1440, 768, 390]) {
@@ -51,7 +51,7 @@ test('AC-34 全量招聘发布与已知需求人数按原始月份对账，分�
 
 })
 
-test('AC-34 教师教学用途默认为空，仅可见获准的岗位字段，仍无法查询原始明细', async ({ page, baseURL }) => {
+test('AC-34 教师教学用途默认为空，仅可见获准的岗位字段，仍无法查询原始明细', async ({ browser, page, baseURL }) => {
   const db = importDatabase('M1')
   db.resetBaseline()
   const origin = loopbackOrigin(baseURL, 'https:')
@@ -62,23 +62,29 @@ test('AC-34 教师教学用途默认为空，仅可见获准的岗位字段，�
   const done = gatewayResponse(page, origin, batchApi + '/' + batch.id + '/submit', 'POST')
   await page.getByRole('button', { name: '提交整批' }).click()
   await gatewayStatus(await done, 200)
-  const session = await login(page, origin, teacher)
-  const get = (path: string) => page.request.get(origin + '/api' + scope + path, { headers: { Authorization: 'Bearer ' + session.accessToken } })
-  const url = '/teaching-analysis?page=1&size=20'
-  const empty = await get(url)
-  expect(empty.status()).toBe(200)
-  expect((await empty.json()).publicationCount).toBe(0)
-  db.mysql('data_db', "UPDATE scope_source_policy SET teaching_fields=JSON_ARRAY('jobTitle','headcount') WHERE scope_id=101 AND source_id=201")
-  const visible = await (await get(url)).json()
-  expect(visible.publicationCount).toBe(4)
-  for (const item of visible.items) {
-    expect(Object.keys(item.fields).sort()).toEqual(['headcount','jobTitle'])
-    expect(item.sources).toEqual([])
+  const context = await browser.newContext({ ignoreHTTPSErrors: true })
+  try {
+    const reader = await context.newPage()
+    const session = await login(reader, origin, teacher)
+    const get = (path: string) => context.request.get(origin + '/api' + scope + path, { headers: { Authorization: 'Bearer ' + session.accessToken } })
+    const url = '/teaching-analysis?page=1&size=20'
+    const empty = await get(url)
+    expect(empty.status()).toBe(200)
+    expect((await empty.json()).publicationCount).toBe(0)
+    db.mysql('data_db', "UPDATE scope_source_policy SET teaching_fields=JSON_ARRAY('jobTitle','headcount') WHERE scope_id=101 AND source_id=201")
+    const visible = await (await get(url)).json()
+    expect(visible.publicationCount).toBe(4)
+    for (const item of visible.items) {
+      expect(Object.keys(item.fields).sort()).toEqual(['headcount','jobTitle'])
+      expect(item.sources).toEqual([])
+    }
+    expect((await get('/industry-analysis?page=1&size=20')).status()).toBe(403)
+  } finally {
+    await context.close()
   }
-  expect((await get('/industry-analysis?page=1&size=20')).status()).toBe(403)
 })
 
-test('AC-35 岗位标签审核写入当前发布修订，去重技能与岗位族进入看板', async ({ page, baseURL }) => {
+test('AC-05/AC-35 岗位标签审核写入当前发布修订，去重技能与岗位族进入看板', async ({ page, baseURL }) => {
   importDatabase('M1').resetBaseline()
   const origin = loopbackOrigin(baseURL,'https:')
   const session = await login(page,origin)
@@ -96,7 +102,14 @@ test('AC-35 岗位标签审核写入当前发布修订，去重技能与岗位�
   const current = await page.request.get(url,{headers})
   expect(current.status()).toBe(200)
   const data = { ...await current.json(),jobFamily:'质量保障',skills:['软件测试','软件测试'] }
-  expect((await page.request.put(url,{headers,data})).status()).toBe(200)
+  await page.getByRole('link', { name: '岗位与技能分析', exact: true }).click()
+  await page.getByRole('table', { name: '岗位明细' }).getByRole('link', { name: '测试员', exact: true }).click()
+  await page.getByLabel('审核岗位族').fill('质量保障')
+  await page.getByLabel('确认技能（用顿号分隔）').fill('软件测试、软件测试')
+  const saved = gatewayResponse(page, origin, new URL(url).pathname, 'PUT')
+  await page.getByRole('button', { name: '保存审核标签' }).click()
+  await gatewayStatus(await saved, 200)
+  await expect(page.getByText('软件测试 · 1 条发布', { exact: true })).toBeVisible()
   expect((await page.request.put(url,{headers,data})).status()).toBe(409)
   const result = await (await page.request.get(path + '/industry-analysis?page=1&size=1&jobFamily=' + encodeURIComponent('质量保障'),{headers})).json()
   expect(result).toMatchObject({publicationCount:1,skills:{软件测试:1}})

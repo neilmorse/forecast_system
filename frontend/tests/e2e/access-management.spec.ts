@@ -1,49 +1,59 @@
-import { expect, test } from '@playwright/test'
-import { environment, importDatabase, loopbackOrigin, scope, teacher } from './import-support'
+import { expect, test, type BrowserContext } from '@playwright/test'
+import { addRoleAccount, analyst, gatewayResponse, gatewayStatus, login, environment, importDatabase, loopbackOrigin, scope, teacher } from './import-support'
 
 test.use({ ignoreHTTPSErrors: true })
-test('AC-35 管理员修改全局角色及范围，审计员只读，旧修订与其余三种角色均不能写授权', async ({ page, baseURL }) => {
+test('AC-10/AC-35 管理员修改全局授权，审计员只读，旧修订和其余角色不能写入', async ({ browser, baseURL }) => {
   const db = importDatabase('M1')
   db.resetBaseline()
   db.mysql('user_db', 'DELETE FROM access_audit')
-  db.mysql('user_db', `INSERT INTO user_account(id,username,password_hash,status)
-    SELECT 20101,'accept-admin',password_hash,'ACTIVE' FROM user_account WHERE id=10102 UNION ALL
-    SELECT 20102,'accept-auditor',password_hash,'ACTIVE' FROM user_account WHERE id=10102 UNION ALL
-    SELECT 20103,'accept-lead',password_hash,'ACTIVE' FROM user_account WHERE id=10102;
-    INSERT INTO user_role VALUES (20101,'SYSTEM_ADMIN'),(20102,'AUDITOR'),(20103,'PROGRAM_LEAD');
-    INSERT INTO scope_grant VALUES (20101,101),(20102,101),(20103,101);`)
   const origin = loopbackOrigin(baseURL, 'https:')
-  const url = origin + '/api' + scope + '/access'
-  async function headers(username: string, passwordEnv = teacher.passwordEnv) {
-    const response = await page.request.post(origin + '/api/session', { data: { username, password: environment(passwordEnv) } })
-    expect(response.status()).toBe(200)
-    return { Authorization: 'Bearer ' + (await response.json()).accessToken }
+  const api = '/api' + scope + '/access'
+  const contexts: BrowserContext[] = []
+  async function actor(account: typeof teacher) {
+    const context = await browser.newContext({ ignoreHTTPSErrors: true })
+    contexts.push(context)
+    const page = await context.newPage()
+    const session = await login(page, origin, account)
+    const headers = { Authorization: 'Bearer ' + session.accessToken }
+    return { page, get: (path: string) => context.request.get(origin + api + path, { headers }),
+      put: (path: string, data: object) => context.request.put(origin + api + path, { headers, data }) }
   }
-  const admin = await headers('accept-admin')
-  const auditor = await headers('accept-auditor')
-  const accounts = await page.request.get(url + '/accounts', { headers: admin })
-  expect(accounts.status()).toBe(200)
-  const subject = (await accounts.json()).find((row: { username: string }) => row.username === teacher.username)
-  const data = { version: subject.version, roles: ['TEACHER', 'PROGRAM_LEAD'], scopeIds: ['101'] }
-  const path = url + '/accounts/' + subject.id
-  for (const actor of [auditor, await headers(teacher.username), await headers('accept-lead'), await headers('synthetic-analyst-a', 'SYNTHETIC_ANALYST_A_PASSWORD')]) {
-    expect((await page.request.put(path, { headers: actor, data })).status()).toBe(403)
+  try {
+    const admin = await actor(addRoleAccount(db, 'SYSTEM_ADMIN'))
+    const auditor = await actor(addRoleAccount(db, 'AUDITOR'))
+    const accounts = await admin.get('/accounts')
+    expect(accounts.status()).toBe(200)
+    const subject = (await accounts.json()).find((row: { id: string }) => row.id === String(teacher.id))
+    const data = { version: subject.version, roles: ['TEACHER', 'PROGRAM_LEAD'], scopeIds: ['101'] }
+    const path = '/accounts/' + subject.id
+    for (const reader of [auditor, await actor(teacher), await actor(addRoleAccount(db, 'PROGRAM_LEAD')), await actor(analyst)]) {
+      expect((await reader.put(path, data)).status()).toBe(403)
+    }
+    expect((await admin.put(path, { ...data, scopeIds: ['101', '102'] })).status()).toBe(403)
+    await admin.page.getByRole('link', { name: '系统管理' }).click()
+    const row = admin.page.getByRole('row').filter({ has: admin.page.getByText('编号 ' + subject.id, { exact: true }) })
+    await row.getByRole('button', { name: '编辑授权' }).click()
+    await admin.page.getByRole('group', { name: '全局角色' }).getByLabel('专业负责人').check()
+    const saved = gatewayResponse(admin.page, origin, api + path, 'PUT')
+    await admin.page.getByRole('button', { name: '保存授权' }).click()
+    await gatewayStatus(await saved, 200)
+    await expect(row).toContainText('专业负责人')
+    expect((await admin.put(path, data)).status()).toBe(409)
+    const audit = await auditor.get('/audit')
+    expect(audit.status()).toBe(200)
+    expect((await audit.json())[0]).toMatchObject({ actorId: '20101', targetId: subject.id })
+    await auditor.page.getByRole('link', { name: '系统管理' }).click()
+    await expect(auditor.page.getByRole('heading', { name: '授权审计' })).toBeVisible()
+    const authorizationLog = auditor.page.getByRole('table').filter({
+      has: auditor.page.getByRole('columnheader', { name: '目标账号', exact: true }),
+    })
+    const actorCell = auditor.page.getByRole('cell', { name: '20101', exact: true })
+    await expect(authorizationLog.getByRole('row').filter({ has: actorCell })).toContainText(subject.id)
+    await expect(auditor.page.getByRole('button', { name: '保存授权' })).toHaveCount(0)
+    expect(db.mysql('user_db', 'SELECT role_code FROM user_role WHERE user_id=10102 ORDER BY role_code')).toBe('PROGRAM_LEAD\nTEACHER')
+  } finally {
+    for (const context of contexts) await context.close()
   }
-  expect((await page.request.put(path, { headers: admin, data: { ...data, scopeIds: ['101','102'] } })).status()).toBe(403)
-  expect((await page.request.put(path, { headers: admin, data })).status()).toBe(200)
-  expect((await page.request.put(path, { headers: admin, data })).status()).toBe(409)
-  const audit = await page.request.get(url + '/audit', { headers: auditor })
-  expect(audit.status()).toBe(200)
-  expect((await audit.json())[0]).toMatchObject({ actorId: '20101', targetId: subject.id })
-  await page.goto(origin + '/login')
-  await page.getByLabel('用户名').fill('accept-auditor')
-  await page.getByLabel('密码').fill(environment(teacher.passwordEnv))
-  await page.getByRole('button', { name: '登录', exact: true }).click()
-  await page.getByRole('link', { name: '系统管理' }).click()
-  await expect(page.getByRole('heading', { name: '授权审计' })).toBeVisible()
-  await expect(page.getByRole('row').filter({hasText:'20101'})).toContainText(subject.id)
-  await expect(page.getByRole('button', { name: '保存授权' })).toHaveCount(0)
-  expect(db.mysql('user_db', 'SELECT role_code FROM user_role WHERE user_id=10102 ORDER BY role_code')).toBe('PROGRAM_LEAD\nTEACHER')
 })
 
 test('AC-35 管理员显式授权教学与模型字段，旧版本不能覆盖用途', async ({ page, baseURL }) => {

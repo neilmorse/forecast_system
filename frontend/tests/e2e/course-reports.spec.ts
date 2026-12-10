@@ -1,11 +1,12 @@
+import { execFileSync } from 'node:child_process'
 import { expect,test, type Page, type BrowserContext } from '@playwright/test'
-import { batchApi, gatewayResponse, gatewayStatus, login, preview, saveMapping, startBatch, environment,importDatabase,loopbackOrigin,scope,teacher } from './import-support'
+import { addRoleAccount, analyst, otherScopeAnalyst, importFile, submitLogin, batchApi, gatewayResponse, gatewayStatus, login, preview, saveMapping, startBatch, environment,importDatabase,loopbackOrigin,scope,teacher } from './import-support'
 
 test.use({ignoreHTTPSErrors:true})
 async function checkWidths(page:Page) {
   for(const width of [390,768,1440]) {
     await page.setViewportSize({width,height:900})
-    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   }
 }
 // These two workflows share a disposable scope. Clear their dependent rows before resetting publications.
@@ -16,6 +17,7 @@ function resetWorkflowScope() {
     'DELETE FROM curriculum_db.course_audit WHERE scope_id=101',
     'DELETE FROM curriculum_db.course_draft WHERE scope_id=101',
     'DELETE FROM curriculum_db.effective_course WHERE scope_id=101',
+    'DELETE FROM curriculum_db.course_system WHERE scope_id=101',
     'DELETE FROM curriculum_db.suggestion WHERE scope_id=101',
     'DELETE FROM data_db.campus_report WHERE scope_id=101',
     "DELETE FROM data_db.business_audit WHERE scope_id=101 AND LEFT(action,7)='REPORT_'",
@@ -27,7 +29,7 @@ function resetWorkflowScope() {
 }
 test('AC-36 教师与负责人独立会话完成建议裁决、退回重提、批准及生效版本回查', async ({ browser,baseURL }) => {
   const db=resetWorkflowScope()
-  db.mysql('user_db', "INSERT INTO user_account(id,username,password_hash,status) SELECT 20103,'accept-lead',password_hash,'ACTIVE' FROM user_account WHERE id=10102; INSERT INTO user_role VALUES(20103,'PROGRAM_LEAD'); INSERT INTO scope_grant VALUES(20103,101)")
+  const leadAccount = addRoleAccount(db, 'PROGRAM_LEAD')
   db.mysql('data_db',"UPDATE scope_source_policy SET teaching_fields=JSON_ARRAY('jobTitle','skillRequirements') WHERE scope_id=101 AND source_id=201")
   const origin=loopbackOrigin(baseURL,'https:')
   const path=origin+'/api'+scope
@@ -45,9 +47,9 @@ test('AC-36 教师与负责人独立会话完成建议裁决、退回重提、�
     }
   }
   try {
-    const lead=await actor('accept-lead',teacher.passwordEnv)
+    const lead=await actor(leadAccount.username,leadAccount.passwordEnv)
     const instructor=await actor(teacher.username,teacher.passwordEnv)
-    const analyst=await actor('synthetic-analyst-a','SYNTHETIC_ANALYST_A_PASSWORD')
+    const author=await actor(analyst.username,analyst.passwordEnv)
     const importer=await browser.newContext({ignoreHTTPSErrors:true})
     scopes.push(importer)
     const page=await importer.newPage()
@@ -86,19 +88,19 @@ test('AC-36 教师与负责人独立会话完成建议裁决、退回重提、�
     expect(approved.status()).toBe(200)
     expect(await (await instructor.get('/courses')).json()).toEqual(expect.arrayContaining([expect.objectContaining({name:course,body:'测试用例通过后提交覆盖率记录',version:'1'})]))
 
-    const report=await analyst.post('/reports',{title:'年度人才需求分析',body:'本期新增软件测试岗位，已建立课程改进记录。',publicationId})
+    const report=await author.post('/reports',{title:'年度人才需求分析',body:'本期新增软件测试岗位，已建立课程改进记录。',publicationId})
     expect(report.status()).toBe(200)
     const created=await report.json()
     const reportPath='/reports/'+created.id
     expect((await instructor.get(reportPath+'/pdf')).status()).toBe(404)
-    const review=await analyst.put(reportPath,{version:created.version,action:'SUBMIT'})
+    const review=await author.put(reportPath,{version:created.version,action:'SUBMIT'})
     expect(review.status()).toBe(200)
     const declined=await lead.put(reportPath,{version:(await review.json()).version,action:'RETURN',reason:'请明确岗位证据'})
     expect(declined.status()).toBe(200)
-    const amended=await analyst.put(reportPath,{version:(await declined.json()).version,action:'SUBMIT',body:'依据测试员岗位证据，已完成课程调整。'})
+    const amended=await author.put(reportPath,{version:(await declined.json()).version,action:'SUBMIT',body:'依据测试员岗位证据，已完成课程调整。'})
     expect(amended.status()).toBe(200)
     const publish={version:(await amended.json()).version,action:'PUBLISH',reason:'已核对岗位依据与课程记录'}
-    expect((await analyst.put(reportPath,publish)).status()).toBe(403)
+    expect((await author.put(reportPath,publish)).status()).toBe(403)
     const competing=await Promise.all([lead.put(reportPath,publish),lead.put(reportPath,publish)])
     expect(competing.map(r=>r.status()).sort()).toEqual([200,409])
     const published=await (await instructor.get('/reports')).json()
@@ -113,100 +115,245 @@ test('AC-36 教师与负责人独立会话完成建议裁决、退回重提、�
   } finally { for (const context of scopes) await context.close() }
 })
 
-test('AC-36/AC-37 三个登录会话在正式页面办理课程与报告，并下载已发布文件', async ({browser,baseURL},testInfo)=>{
-  test.setTimeout(120000)
-  const origin=loopbackOrigin(baseURL,'https:')
-  const db=resetWorkflowScope()
-  db.mysql('data_db',"UPDATE scope_source_policy SET teaching_fields=JSON_ARRAY('jobTitle','skillRequirements') WHERE scope_id=101 AND source_id=201")
-  db.mysql('user_db', "INSERT INTO user_account(id,username,password_hash,status) SELECT 20103,'accept-lead',password_hash,'ACTIVE' FROM user_account WHERE id=10102; INSERT INTO user_role VALUES(20103,'PROGRAM_LEAD'); INSERT INTO scope_grant VALUES(20103,101)")
-  const contexts:BrowserContext[]=[]
-  async function user(username:string,passwordEnv:string) {
-    const ctx=await browser.newContext({ignoreHTTPSErrors:true})
-    contexts.push(ctx)
-    const p=await ctx.newPage()
-    p.setDefaultTimeout(12000)
-    await p.goto(origin+'/login')
-    await p.getByLabel('用户名').fill(username)
-    await p.getByLabel('密码').fill(environment(passwordEnv))
-    await p.getByRole('button',{name:'登录',exact:true}).click()
-    await expect(p.getByRole('heading',{name:'产业数据看板'})).toBeVisible()
-    return p
-  }
-  try {
-    const analyst=await user('synthetic-analyst-a','SYNTHETIC_ANALYST_A_PASSWORD')
-    await analyst.getByRole('link',{name:'数据导入与分析',exact:true}).click()
-    const batch=await startBatch(analyst,origin,'standard.csv')
-    await saveMapping(analyst,origin,batch.id)
-    await gatewayStatus(await preview(analyst,origin,batch.id),200)
-    const submit=gatewayResponse(analyst,origin,batchApi+'/'+batch.id+'/submit','POST')
-    await analyst.getByRole('button',{name:'提交整批'}).click()
-    await gatewayStatus(await submit,200)
-    const lead=await user('accept-lead',teacher.passwordEnv)
-    const instructor=await user(teacher.username,teacher.passwordEnv)
-    await lead.getByRole('link',{name:'岗位与技能分析',exact:true}).click()
-    await lead.getByRole('link',{name:'测试员',exact:true}).click()
-    await lead.getByRole('link',{name:'依据此岗位提出建议'}).click()
-    await expect(lead.getByText('当前范围暂无可见建议。')).toBeVisible()
-    const title='软件测试实训 · '+batch.id
-    const course='软件测试课程 · '+batch.id
-    const evidence=await lead.getByLabel('依据发布编号').inputValue()
-    await lead.getByLabel('建议标题').fill(title)
-    await lead.getByLabel('建议内容').fill('根据岗位证据增设软件测试基础实训。')
-    await lead.getByRole('button',{name:'创建建议'}).click()
-    await lead.getByRole('link',{name:title,exact:true}).click()
-    await checkWidths(lead)
-    await lead.getByLabel('裁决理由').fill('岗位技能与专业培养方向一致')
-    await lead.getByLabel('涉及课程').fill(course)
-    await lead.getByRole('button',{name:'采纳建议'}).click()
-    await expect(lead.getByText('已采纳 · 版本 2')).toBeVisible()
-    await instructor.getByRole('link',{name:'课程与技能点',exact:true}).click()
-    await instructor.getByRole('link',{name:course,exact:true}).click()
-    await checkWidths(instructor)
-    await instructor.getByLabel('课程调整内容').fill('学生设计软件边界测试用例并复核结果。')
-    await instructor.getByLabel('技能点').fill('软件测试')
-    await instructor.getByRole('button',{name:'提交审批'}).click()
-    await expect(instructor.locator('article').filter({has:instructor.getByRole('link',{name:course,exact:true})})).toContainText('待审核 · 草稿版本 2')
-    await lead.getByRole('link',{name:'课程与技能点',exact:true}).click()
-    await lead.getByRole('link',{name:course,exact:true}).click()
-    await lead.getByLabel('审批理由').fill('课程实训符合要求')
-    await lead.getByRole('button',{name:'批准生效'}).click()
-    await expect(lead.getByRole('heading',{name:course,exact:true})).toBeVisible()
-    await instructor.reload()
-    await instructor.getByLabel('用户名').fill(teacher.username)
-    await instructor.getByLabel('密码').fill(environment(teacher.passwordEnv))
-    await instructor.getByRole('button',{name:'登录',exact:true}).click()
-    await expect(instructor.getByRole('heading',{name:course,exact:true})).toBeVisible()
+interface WorkflowSession {
+  db: ReturnType<typeof resetWorkflowScope>
+  origin: string
+  batchId: string
+  evidence: string
+  user: (role: 'TEACHER' | 'PROGRAM_LEAD' | 'AUDITOR') => Promise<Page>
+}
 
-    await analyst.getByRole('link',{name:'报告与成果',exact:true}).click()
-    const reportTitle='校内人才需求报告 · '+batch.id
-    await analyst.getByLabel('报告标题').fill(reportTitle)
-    await analyst.getByLabel('依据发布编号').fill(evidence)
-    await analyst.getByLabel('报告正文').fill('已按岗位证据完成课程调整与跨角色审批。')
-    await analyst.getByRole('button',{name:'保存草稿'}).click()
-    await analyst.getByRole('link',{name:reportTitle,exact:true}).click()
-    await analyst.getByRole('button',{name:'提交审核'}).click()
-    await expect(analyst.locator('article').filter({has:analyst.getByRole('link',{name:reportTitle,exact:true})})).toContainText('待审核 · 版本 2')
-    await lead.getByRole('link',{name:'报告与成果',exact:true}).click()
-    await lead.getByRole('link',{name:reportTitle,exact:true}).click()
-    await lead.getByLabel('审核理由').fill('岗位和课程依据已核对')
-    await lead.getByRole('button',{name:'审核发布'}).click()
-    await expect(lead.getByRole('button',{name:'下载 PDF'})).toBeVisible()
-    await instructor.getByRole('link',{name:'报告与成果',exact:true}).click()
-    await instructor.getByRole('link',{name:reportTitle,exact:true}).click()
-    const file=instructor.waitForEvent('download')
-    await instructor.getByRole('button',{name:'下载 PDF'}).click()
-    await (await file).saveAs(testInfo.outputPath('published-report.pdf'))
-    const csv=instructor.waitForEvent('download')
-    await instructor.getByRole('button',{name:'导出成果台账'}).click()
-    await (await csv).saveAs(testInfo.outputPath('results.csv'))
-    await checkWidths(instructor)
-    const receipt=db.mysql('data_db',`SELECT CONCAT(status,':',version,':',author_id,':',reviewer_id) FROM campus_report WHERE title='校内人才需求报告 · ${batch.id}'`)
-    expect(receipt).toBe('PUBLISHED:3:10101:20103')
-    db.mysql('user_db', "INSERT INTO user_account(id,username,password_hash,status) SELECT 20102,'accept-auditor',password_hash,'ACTIVE' FROM user_account WHERE id=10102; INSERT INTO user_role VALUES(20102,'AUDITOR'); INSERT INTO scope_grant VALUES(20102,101)")
-    const auditor=await user('accept-auditor',teacher.passwordEnv)
-    await auditor.getByRole('link',{name:'系统管理'}).click()
-    const audit=auditor.getByRole('region',{name:'课程审批审计'})
-    await expect(audit.getByRole('row').filter({hasText:'课程实训符合要求'}).first()).toContainText('20103')
-    await checkWidths(auditor)
-  } finally {for(const ctx of contexts) await ctx.close()}
+const workflow = test.extend<{ workspace: WorkflowSession }>({
+  workspace: async ({ page, browser, baseURL }, use) => {
+    const db = resetWorkflowScope()
+    db.mysql('data_db', "UPDATE scope_source_policy SET teaching_fields=JSON_ARRAY('jobTitle','skillRequirements') WHERE scope_id=101 AND source_id=201")
+    const origin = loopbackOrigin(baseURL, 'https:')
+    await login(page, origin)
+    const batchId = await importFile(page, origin, 'standard.csv')
+    await page.getByRole('link', { name: '岗位与技能分析', exact: true }).click()
+    await page.getByRole('table', { name: '岗位明细' }).getByRole('link', { name: '测试员', exact: true }).click()
+    const evidence = new URL(page.url()).searchParams.get('publication')
+    if (!evidence || !/^\d+$/.test(evidence)) throw new Error('缺少已导入岗位的依据发布编号')
+    const contexts: BrowserContext[] = []
+    async function user(role: 'TEACHER' | 'PROGRAM_LEAD' | 'AUDITOR') {
+      const account = role === 'TEACHER' ? teacher : addRoleAccount(db, role)
+      const context = await browser.newContext({ ignoreHTTPSErrors: true })
+      contexts.push(context)
+      const actor = await context.newPage()
+      await login(actor, origin, account)
+      return actor
+    }
+    try {
+      await use({ db, origin, batchId, evidence, user })
+    } finally {
+      for (const context of contexts) await context.close()
+    }
+  },
+})
+
+workflow('AC-08/AC-09/AC-16/AC-36 退回重提保留正式课程内容与技能点，批准后生效版本递增', async ({ workspace }) => {
+  const { db, batchId, evidence, origin, user } = workspace
+  const course = '软件测试课程' + batchId
+  const title = '软件测试建议' + batchId
+  const oldBody = '课堂讲解测试原则'
+  const newBody = '学生提交边界用例与覆盖率记录'
+  const oldSkill = '测试基础'
+  const newSkill = '边界测试'
+  db.compose('exec', '-T', 'mysql', 'sh', '-ec', 'MYSQL_PWD="$CURRICULUM_DB_PASSWORD" exec mysql -h127.0.0.1 -ucurriculum_service curriculum_db --default-character-set=utf8mb4 -e "$1"',
+    'mysql', `INSERT INTO effective_course(scope_id,name,body,skills,version,approved_by,effective_at)
+    VALUES (101,'${course}','${oldBody}','${oldSkill}',1,20103,UTC_TIMESTAMP(6))`)
+  const lead = await user('PROGRAM_LEAD')
+  const instructor = await user('TEACHER')
+  await lead.getByRole('link', { name: '岗位与技能分析', exact: true }).click()
+  await lead.getByRole('table', { name: '岗位明细' }).getByRole('link', { name: '测试员', exact: true }).click()
+  await lead.getByRole('link', { name: '依据此岗位提出建议' }).click()
+  await expect(lead.getByLabel('依据发布编号')).toHaveValue(evidence)
+  await expect(lead.getByText('当前范围暂无可见建议。')).toBeVisible()
+  await lead.getByLabel('建议标题').fill(title)
+  await lead.getByLabel('建议内容').fill('根据岗位证据增加测试实训')
+  await lead.getByRole('button', { name: '创建建议' }).click()
+  await lead.getByRole('link', { name: title, exact: true }).click()
+  await checkWidths(lead)
+  await lead.getByLabel('裁决理由').fill('岗位技能与培养方向一致')
+  await lead.getByLabel('涉及课程').fill(course)
+  await lead.getByRole('button', { name: '采纳建议' }).click()
+  await expect(lead.getByText('已采纳 · 版本 2')).toBeVisible()
+  await expect(lead.getByText('裁决理由 · 岗位技能与培养方向一致')).toBeVisible()
+
+  async function openDraft(actor: Page) {
+    // Re-enter through navigation to read the other session's latest decision.
+    await actor.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '课程与技能点' }).click()
+    await actor.getByRole('link', { name: course, exact: true }).click()
+  }
+  async function effective(actor: Page, version: number, body: string, skill: string) {
+    const section = actor.locator('section').filter({ has: actor.getByRole('heading', { name: '生效课程', exact: true }) }).last()
+    await expect(section.getByRole('heading', { name: course, exact: true })).toBeVisible()
+    await expect(section.getByText(body, { exact: true })).toBeVisible()
+    await expect(section.getByText(skill, { exact: true })).toBeVisible()
+    await expect(section).toContainText('生效版本 ' + version)
+  }
+  await openDraft(instructor)
+  await checkWidths(instructor)
+  await instructor.getByLabel('课程调整内容').fill('编写边界用例')
+  await instructor.getByRole('textbox', { name: '技能点', exact: true }).fill(newSkill)
+  await instructor.getByRole('button', { name: '提交审批' }).click()
+  await expect(instructor.getByText('待审核 · 草稿版本 2')).toBeVisible()
+  await openDraft(lead)
+  await effective(lead, 1, oldBody, oldSkill)
+  await lead.getByLabel('审批理由').fill('请补充覆盖率记录')
+  await lead.getByRole('button', { name: '退回修改' }).click()
+  await expect(lead.getByText('已退回 · 草稿版本 3')).toBeVisible()
+  await instructor.reload()
+  await submitLogin(instructor, origin, teacher)
+  await expect(instructor.getByText('审批理由 · 请补充覆盖率记录')).toBeVisible()
+  await effective(instructor, 1, oldBody, oldSkill)
+  await instructor.getByLabel('课程调整内容').fill(newBody)
+  await instructor.getByRole('button', { name: '提交审批' }).click()
+  await expect(instructor.getByText('待审核 · 草稿版本 4')).toBeVisible()
+  await lead.getByRole('link', { name: '产业数据看板', exact: true }).click()
+  await openDraft(lead)
+  await effective(lead, 1, oldBody, oldSkill)
+  await lead.getByLabel('审批理由').fill('课程实训符合要求')
+  await lead.getByRole('button', { name: '批准生效' }).click()
+  await expect(lead.getByText('已批准 · 草稿版本 5')).toBeVisible()
+  await instructor.reload()
+  await submitLogin(instructor, origin, teacher)
+  await effective(instructor, 2, newBody, newSkill)
+  const auditor = await user('AUDITOR')
+  await auditor.getByRole('link', { name: '系统管理' }).click()
+  const audit = auditor.getByRole('region', { name: '课程审批审计' })
+  const draftId = new URL(instructor.url()).searchParams.get('id')
+  const events = audit.getByRole('row').filter({ has: auditor.getByRole('cell', { name: '课程草稿 ' + draftId, exact: true }) })
+  for (const [version, action, actor] of [['2', '提交审批', String(teacher.id)], ['3', '退回', '20103'],
+    ['4', '提交审批', String(teacher.id)], ['5', '批准生效', '20103']]) {
+    const event = events.filter({ has: auditor.getByRole('cell', { name: version, exact: true }) })
+    await expect(event.getByRole('cell', { name: action, exact: true })).toBeVisible()
+    await expect(event.getByRole('cell', { name: actor, exact: true })).toBeVisible()
+  }
+  await expect(events.filter({ hasText: '课程实训符合要求' })).toContainText('20103')
+  await checkWidths(auditor)
+})
+
+workflow('AC-10/AC-37 发布稿正文、PDF、成果台账与只读报告审计按对象和版本对应', async ({ page, browser, workspace }, testInfo) => {
+  const { db, origin, batchId, evidence, user } = workspace
+  const lead = await user('PROGRAM_LEAD')
+  const instructor = await user('TEACHER')
+  const title = '校内人才需求报告 · ' + batchId
+  const body = '已按岗位证据完成课程调整与跨角色审批。'
+  await page.getByRole('link', { name: '报告与成果', exact: true }).click()
+  await page.getByLabel('报告标题').fill(title)
+  await page.getByLabel('依据发布编号').fill(evidence)
+  await page.getByLabel('报告正文').fill(body)
+  await page.getByRole('button', { name: '保存草稿' }).click()
+  await page.getByRole('link', { name: title, exact: true }).click()
+  const reportId = new URL(page.url()).searchParams.get('id')
+  if (!reportId || !/^\d+$/.test(reportId)) throw new Error('缺少报告编号')
+  await page.getByRole('button', { name: '提交审核' }).click()
+  await expect(page.getByText('待审核 · 版本 2')).toBeVisible()
+  await lead.getByRole('link', { name: '报告与成果', exact: true }).click()
+  await lead.getByRole('link', { name: title, exact: true }).click()
+  await lead.getByLabel('审核理由').fill('岗位和课程依据已核对')
+  const published = gatewayResponse(lead, origin, '/api' + scope + '/reports/' + reportId, 'PUT')
+  await lead.getByRole('button', { name: '审核发布' }).click()
+  const receipt = await published
+  await gatewayStatus(receipt, 200)
+  const { publishedAt } = await receipt.json()
+  await expect(lead.getByRole('button', { name: '下载 PDF' })).toBeVisible()
+  await instructor.getByRole('link', { name: '报告与成果', exact: true }).click()
+  await instructor.getByRole('link', { name: title, exact: true }).click()
+  await expect(instructor.locator('#report-reader')).toContainText(body)
+  const pdf = instructor.waitForEvent('download')
+  await instructor.getByRole('button', { name: '下载 PDF' }).click()
+  const pdfPath = testInfo.outputPath('published-report.pdf')
+  await (await pdf).saveAs(pdfPath)
+  const content = execFileSync('pdftotext', ['-layout', pdfPath, '-'], { encoding: 'utf8' }).replace(/\s+/g, '')
+  for (const value of [title, body, '版本 3', '岗位依据 ' + evidence]) expect(content).toContain(value.replace(/\s+/g, ''))
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '报告与成果' }).click()
+  await page.getByLabel('报告标题').fill(title + '（草稿）')
+  await page.getByLabel('依据发布编号').fill(evidence)
+  await page.getByLabel('报告正文').fill('仍在编制的合成报告')
+  await page.getByRole('button', { name: '保存草稿' }).click()
+  await expect(page.getByRole('link', { name: title + '（草稿）', exact: true })).toBeVisible()
+  async function exportLedger(reader: Page, filename: string) {
+    const csv = reader.waitForEvent('download')
+    await reader.getByRole('button', { name: '导出成果台账' }).click()
+    const csvPath = testInfo.outputPath(filename)
+    await (await csv).saveAs(csvPath)
+    return JSON.parse(execFileSync('python3', ['-c',
+      "import csv,json,sys; print(json.dumps(list(csv.DictReader(open(sys.argv[1], encoding='utf-8-sig', newline='')))))", csvPath], { encoding: 'utf8' }))
+  }
+  expect(await exportLedger(instructor, 'results.csv')).toEqual([{ 报告编号: reportId, 标题: title, 版本: '3', 编制人: String(analyst.id),
+    审核人: '20103', 发布时间: publishedAt, 依据发布编号: evidence }])
+  const foreign = await browser.newContext({ ignoreHTTPSErrors: true })
+  try {
+    const reader = await foreign.newPage()
+    await login(reader, origin, otherScopeAnalyst)
+    await reader.getByRole('link', { name: '报告与成果', exact: true }).click()
+    await expect(reader.getByText('当前范围暂无可见报告。')).toBeVisible()
+    expect(await exportLedger(reader, 'scope-102.csv')).toEqual([])
+  } finally {
+    await foreign.close()
+  }
+  await checkWidths(instructor)
+  expect(db.mysql('data_db', `SELECT CONCAT(status,':',version,':',author_id,':',reviewer_id) FROM campus_report WHERE id=${reportId}`))
+    .toBe('PUBLISHED:3:10101:20103')
+  const auditor = await user('AUDITOR')
+  await auditor.getByRole('link', { name: '系统管理' }).click()
+  const log = auditor.locator('section').filter({ has: auditor.getByRole('heading', { name: '业务审计', exact: true }) }).last()
+  for (const [action, actor, version] of [['编制报告', String(analyst.id), '1'], ['提交报告', String(analyst.id), '2'], ['发布报告', '20103', '3']]) {
+    const event = log.getByRole('row').filter({ has: auditor.getByRole('cell', { name: action, exact: true }) })
+      .filter({ has: auditor.locator('td:nth-child(4)').and(auditor.getByRole('cell', { name: reportId, exact: true })) })
+    await expect(event).toHaveCount(1)
+    const cells = await event.getByRole('cell').allTextContents()
+    expect(cells.slice(1)).toEqual([actor, action, reportId, version])
+    expect(cells[0]).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z$/)
+  }
+})
+
+workflow('AC-41 新建体系和课程草稿、导出完整大纲、重复同步产业技能标签', async ({ workspace }) => {
+  const { user, batchId } = workspace
+  const instructor = await user('TEACHER')
+  await instructor.getByRole('link', { name: '课程与技能点', exact: true }).click()
+  await instructor.getByRole('button', { name: '新建课程体系', exact: true }).click()
+  const form = instructor.getByRole('dialog')
+  const major = '软件工程验收' + batchId
+  await form.getByLabel('专业名称').fill(major)
+  await form.getByLabel('学年').fill('2027-2028')
+  await form.getByLabel('版本号').fill('V4.0')
+  await form.getByRole('button', { name: '创建课程体系', exact: true }).click()
+  await expect(instructor.locator('.system-bar b')).toContainText(major)
+  await instructor.getByRole('button', { name: '新增课程', exact: true }).click()
+  await form.getByLabel('课程名称').fill('控制工程')
+  await form.getByLabel('课程编码').fill('CE-101')
+  await form.getByLabel('课程定位与能力目标').fill('能建立控制系统模型')
+  await form.getByLabel('课程大纲', { exact: true }).fill('实验一：系统建模')
+  await form.getByRole('button', { name: '保存并创建课程' }).click()
+  await expect(instructor.locator('#course-review')).toContainText('草稿版本 1')
+  await instructor.getByRole('button', { name: '新增技能点', exact: true }).click()
+  await instructor.locator('.editor').getByLabel('知识技能点', { exact: true }).fill('系统建模')
+  await instructor.getByRole('button', { name: '添加教学单元' }).click()
+  await instructor.getByLabel('单元名称').fill('建模实训')
+  await instructor.getByLabel('单元学时').fill('8')
+  await instructor.getByRole('button', { name: '提交审批' }).click()
+  await expect(instructor.locator('#course-review')).toContainText('待审核 · 草稿版本 2')
+  const lead = await user('PROGRAM_LEAD')
+  await lead.getByRole('link', { name: '课程与技能点', exact: true }).click()
+  await lead.locator('#course-review').getByRole('link', { name: '控制工程' }).click()
+  await lead.getByLabel('审批理由').fill('已核对单元与目标')
+  await lead.getByRole('button', { name: '批准生效' }).click()
+  await expect(lead.locator('.detail .green')).toHaveText('已发布')
+  const downloaded = lead.waitForEvent('download')
+  await lead.getByRole('button', { name: '导出课程大纲' }).click()
+  const stream = await (await downloaded).createReadStream()
+  const parts: Buffer[] = []
+  for await (const chunk of stream!) parts.push(Buffer.from(chunk))
+  const outline = Buffer.concat(parts).toString('utf8')
+  for (const text of [major, 'CE-101', '实验一：系统建模', '系统建模', '建模实训　8 学时', '已发布']) expect(outline).toContain(text)
+  const sync = lead.getByRole('button', { name: '同步产业技能标签' })
+  await sync.click()
+  await expect(lead.getByRole('status')).toContainText('已同步')
+  const first = await lead.getByRole('status').innerText()
+  await sync.click()
+  await expect(lead.getByRole('status')).toHaveText(first)
+  await checkWidths(lead)
 })

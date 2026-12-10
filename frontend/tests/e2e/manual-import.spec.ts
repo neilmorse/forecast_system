@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Browser, type Page } from '@playwright/test'
 import mappingCases from '../../../tests/fixtures/imports/mapping-cases.json' with { type: 'json' }
 import baseline from '../../../tests/fixtures/imports/baseline.json' with { type: 'json' }
 import type { ImportBatchView, ImportRowView, MappingView } from '../../src/api/types/imports'
@@ -64,28 +64,47 @@ async function verifyRejection(page: Page, origin: string, format: string) {
   expect(formalSnapshot()).toBe(before)
 }
 
-async function verifyAccessDenial(page: Page, origin: string, format: string, batchId: string, publicationId: string) {
+async function verifyAccessDenial(browser: Browser, origin: string, format: string, batchId: string, publicationId: string) {
   for (const account of [teacher, otherScopeAnalyst]) {
-    const session = await login(page, origin, account)
-    const headers = { Authorization: `Bearer ${session.accessToken}` }
-    const file = `valid.${format}`
-    const mimeType = format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv'
-    const deniedUpload = await page.request.post(`${origin}${batchApi}`, {
-        headers, multipart: { file: { name: file, mimeType, buffer: readFileSync(fixturePath(file)) } },
+    const context = await browser.newContext({ ignoreHTTPSErrors: true })
+    try {
+      const page = await context.newPage()
+      const session = await login(page, origin, account)
+      const headers = { Authorization: `Bearer ${session.accessToken}` }
+      const file = `valid.${format}`
+      const mimeType = format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv'
+      const deniedUpload = await page.request.post(`${origin}${batchApi}`, {
+          headers, multipart: { file: { name: file, mimeType, buffer: readFileSync(fixturePath(file)) } },
+        })
+      expect(deniedUpload.status()).toBe(403)
+      expect(await deniedUpload.json()).toEqual({
+        code: 'FORBIDDEN', issues: [], message: expect.any(String), requestId: expect.any(String),
       })
-    expect(deniedUpload.status()).toBe(403)
-    expect(await deniedUpload.json()).toEqual({
-      code: 'FORBIDDEN', issues: [], message: expect.any(String), requestId: expect.any(String),
-    })
-    for (const path of [
-      `${batchApi}?page=1&size=20`, `${batchApi}/${batchId}`, `${batchApi}/${batchId}/mapping`,
-      `${publicationApi}?page=1&size=20`, `${publicationApi}/${publicationId}`,
-    ]) {
-      const denial = await page.request.get(`${origin}${path}`, { headers })
-      expect(denial.status(), `${account.role} ${path}`).toBe(403)
-      const body = await denial.json()
-      expect(body).toEqual({ code: 'FORBIDDEN', issues: [], message: expect.any(String), requestId: expect.any(String) })
-      expect(body.message).not.toMatch(/合成设备公司|合成招聘公告|设备工程师/)
+      const batchUrl = origin + batchApi + '/' + batchId
+      const revision = mysql('data_db', 'SELECT revision FROM import_batch WHERE id=' + batchId)
+      for (const denial of [
+        await page.request.post(batchUrl + '/preview', { headers, multipart: {
+          file: { name: file, mimeType, buffer: readFileSync(fixturePath(file)) }, revision,
+        } }),
+        await page.request.put(batchUrl + '/confirmations', { headers, data: { revision,
+          confirmations: [{ rowNumber: 2, field: 'headcount', basis: '核对合成出处' }] } }),
+        await page.request.post(batchUrl + '/submit', { headers, data: { revision } }),
+      ]) {
+        expect(denial.status()).toBe(403)
+        expect(await denial.json()).toEqual({ code: 'FORBIDDEN', issues: [], message: expect.any(String), requestId: expect.any(String) })
+      }
+      for (const path of [
+        `${batchApi}?page=1&size=20`, `${batchApi}/${batchId}`, `${batchApi}/${batchId}/mapping`,
+        `${publicationApi}?page=1&size=20`, `${publicationApi}/${publicationId}`,
+      ]) {
+        const denial = await page.request.get(`${origin}${path}`, { headers })
+        expect(denial.status(), `${account.role} ${path}`).toBe(403)
+        const body = await denial.json()
+        expect(body).toEqual({ code: 'FORBIDDEN', issues: [], message: expect.any(String), requestId: expect.any(String) })
+        expect(body.message).not.toMatch(/合成设备公司|合成招聘公告|设备工程师/)
+      }
+    } finally {
+      await context.close()
     }
   }
 }
@@ -143,6 +162,7 @@ test('AC-02/AC-27/AC-31 四组独立导入的校验、提交、最近任务和�
         expect(formalSnapshot()).toBe('')
         const session = await login(page, origin)
         const download = page.waitForEvent('download')
+        await page.getByText('下载导入模板',{exact:true}).click()
         await page.getByRole('button', { name: `下载 ${format.toUpperCase()} 模板` }).click()
         expect((await download).suggestedFilename()).toBe(`import-template.${format}`)
         const created = await startBatch(page, origin, filename)
@@ -191,6 +211,7 @@ test('AC-02/AC-27/AC-31 四组独立导入的校验、提交、最近任务和�
           expect(column.sampleValues).toContain(sample)
         }
         expect(formalSnapshot()).toBe('')
+        await page.getByRole('button',{name:'返回数据校验'}).click()
         const submitted = gatewayResponse(page, origin, `${batchApi}/${created.id}/submit`, 'POST')
         await page.getByRole('button', { name: '提交整批' }).click()
         const done = await submitted
@@ -260,7 +281,7 @@ for (const format of ['xlsx', 'csv'] as const) {
     await verifyRejection(page, origin, format)
   })
 
-  test('AC-25 超出角色或范围的上传及结果查询被拒绝 · ' + format, async ({ page, baseURL }) => {
+  test('AC-25 超出角色或范围的上传、预览、核验、提交及结果查询被拒绝 · ' + format, async ({ page, browser, baseURL }) => {
     const origin = loopbackOrigin(baseURL, 'https:')
     resetBaseline()
     await login(page, origin)
@@ -268,7 +289,7 @@ for (const format of ['xlsx', 'csv'] as const) {
     const publicationId = mysql('data_db', 'SELECT MIN(id) FROM recruitment_publication')
     expect(publicationId).toMatch(/^\d+$/)
     const before = formalSnapshot()
-    await verifyAccessDenial(page, origin, format, id, publicationId)
+    await verifyAccessDenial(browser, origin, format, id, publicationId)
     expect(formalSnapshot()).toBe(before)
   })
 
@@ -294,7 +315,7 @@ for (const format of ['xlsx', 'csv'] as const) {
     await expect(page.getByRole('heading', { name: '导入成功' })).toBeVisible()
   })
 
-  test('AC-28 缺少来源渠道映射时不能提交，补上目标字段后可重新校验 · ' + format, async ({ page, baseURL }) => {
+  test('AC-28 来源渠道映射选填，通过预览后可提交 · ' + format, async ({ page, baseURL }) => {
     const origin = loopbackOrigin(baseURL, 'https:')
     resetBaseline()
     const session = await login(page, origin)
@@ -302,16 +323,11 @@ for (const format of ['xlsx', 'csv'] as const) {
     const created = await startBatch(page, origin, `aliases.${format}`)
     await selectAliases(page, true)
     const incomplete = await saveMapping(page, origin, created.id)
-    const missing = await preview(page, origin, created.id)
-    await gatewayStatus(missing, 422)
-    expect(await missing.json()).toMatchObject({ code: 'MISSING_REQUIRED_MAPPING', issues: [{ field: 'sourceChannel' }] })
-    await expect(page.getByRole('alert')).toContainText('缺少来源渠道映射')
+    await expect(page.getByRole('button', { name: '校验预览' })).toBeEnabled()
     const blocked = await page.request.post(`${origin}${batchApi}/${created.id}/submit`, { headers, data: { revision: incomplete.revision } })
     expect(blocked.status()).toBe(409)
     expect(await blocked.json()).toMatchObject({ code: 'PREVIEW_REQUIRED' })
     expect(formalSnapshot()).toBe('')
-    await target(page, 3).selectOption('sourceChannel')
-    await saveMapping(page, origin, created.id)
     await gatewayStatus(await preview(page, origin, created.id), 200)
     await expect(page.getByRole('heading', { name: '可提交' })).toBeVisible()
   })
@@ -364,6 +380,27 @@ for (const format of ['xlsx', 'csv'] as const) {
   })
 
 }
+
+test('AC-33 数据分析员可在正式工作区导入、核验并回查批次 · 导入布局随窗口调整', async ({ page, baseURL }) => {
+  resetBaseline()
+  const origin = loopbackOrigin(baseURL, 'https:')
+  await page.setViewportSize({ width: 1920, height: 900 })
+  await login(page, origin)
+  const listWidth = await page.locator('.imports').evaluate(el => el.getBoundingClientRect().width)
+  await startBatch(page, origin, 'standard.csv')
+  const detail = page.locator('.batch-detail')
+  expect(await detail.evaluate(el => el.getBoundingClientRect().width)).toBe(listWidth)
+  const firstColumn = detail.getByRole('rowheader').first()
+  const targetField = target(page, 1)
+  for (const width of [320, 390, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    const headerBox = (await firstColumn.boundingBox())!
+    const selectBox = (await targetField.boundingBox())!
+    if (width < 400) expect(selectBox.y).toBeGreaterThanOrEqual(headerBox.y + headerBox.height)
+    else expect(selectBox.x).toBeGreaterThanOrEqual(headerBox.x + headerBox.width)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+  }
+})
 
 test('AC-31 最近任务可回查历史成功与退回批次', async ({ page, baseURL }) => {
   resetBaseline()
