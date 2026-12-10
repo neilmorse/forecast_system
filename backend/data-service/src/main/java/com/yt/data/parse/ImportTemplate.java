@@ -5,6 +5,7 @@ import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVPrinter;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.springframework.util.StringUtils;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -110,10 +111,18 @@ public final class ImportTemplate {
         }
     }
 
+    public static String prefilledTarget(String header) {
+        if (header == null) return null;
+        String name = StringUtils.trimWhitespace(header);
+        if ("岗位职责".equals(name) || "职位描述".equals(name)) return "descriptionExcerpt";
+        if ("任职要求".equals(name)) return "skillRequirements";
+        return STANDARD_TARGETS.get(name);
+    }
+
     public static List<ColumnMapping> prefill(List<String> headers) {
         List<ColumnMapping> columns = new ArrayList<>(headers.size());
         for (String name : headers) {
-            String target = STANDARD_TARGETS.get(name);
+            String target = prefilledTarget(name);
             columns.add(new ColumnMapping(columns.size() + 1, name, target));
         }
         return columns;

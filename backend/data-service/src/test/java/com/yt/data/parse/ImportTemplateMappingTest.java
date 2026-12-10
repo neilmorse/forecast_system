@@ -9,6 +9,13 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class ImportTemplateMappingTest {
+    @Test
+    @DisplayName("AC-27 岗位职责和任职要求在上传时自动预填为各自的正文字段")
+    void prefillsDutyAndRequirementColumns() {
+        assertThat(ImportTemplate.prefill(Arrays.asList("岗位职责", "任职要求")))
+                .extracting(c -> c.targetField).containsExactly("descriptionExcerpt", "skillRequirements");
+    }
+
     // Implements: [REQ-02] [AC-27]
     @Test
     @DisplayName("AC-27 同名预填、异名人工修正和未匹配均保留原始列名与位置")

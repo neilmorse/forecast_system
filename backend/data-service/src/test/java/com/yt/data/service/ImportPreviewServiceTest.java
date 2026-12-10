@@ -68,13 +68,86 @@ class ImportPreviewServiceTest {
     private final SourcePolicy sourcePolicy = new SourcePolicy(scopes, json);
     private final PublicationMapper publications = mock(PublicationMapper.class);
     private final PublicationQueryService publicationQueries = new PublicationQueryService(authorization, publications, scopes, sourcePolicy);
+    private final ColumnMappingMapper columns = mock(ColumnMappingMapper.class);
+    private final ImportBatchVisibility visibility = mock(ImportBatchVisibility.class);
     private final ImportPreviewService service = new ImportPreviewService(authorization, scopes,
             sourcePolicy, batches, new ReviewPreview(mock(PublicationIdentityMapper.class), publications,
             publicationQueries, sourcePolicy), new SuccessfulImports(mock(SuccessfulImportMapper.class), batches,
             new ImportBatchVisibility(batches, scopes, sourcePolicy, json, publicationQueries), sourcePolicy), transactions, json,
             new CsvImportParser(), new ExcelImportParser(), new ImportRowValidator(), new UploadLimits("1MB", "16MB", 10000, 4),
-            mock(ColumnMappingMapper.class), mock(ImportBatchVisibility.class));
+            columns, visibility);
     private final Jwt jwt = Jwt.withTokenValue("synthetic").header("alg", "RS256").subject("10101").build();
+
+    @Test
+    @DisplayName("AC-40 上传后仅用来源获准的技能文本匹配，重复表头等待确认")
+    void matchesOnlyUniqueApprovedSkillColumns() throws Exception {
+        String file = "来源渠道,技能要求,岗位描述\n" + SOURCE + ",K8s,技能：保密词\n" + SOURCE + ",SQL,技能：保密词\n";
+        byte[] bytes = file.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        Batch batch = new Batch();
+        batch.scopeId = SCOPE;
+        batch.revision = 1;
+        batch.status = "MAPPING_REQUIRED";
+        batch.fileDigest = MessageDigest.getInstance("SHA-256").digest(bytes);
+        when(batches.findBatch(SCOPE, 50)).thenReturn(Optional.of(batch));
+        when(visibility.canReadMapping(any(), org.mockito.ArgumentMatchers.anyLong(), any())).thenReturn(true);
+        SourcePolicyMapper.DisplayPolicy policy = new SourcePolicyMapper.DisplayPolicy();
+        policy.sourceId = 201;
+        policy.displayFields = "[\"skillRequirements\"]";
+        when(scopes.modelPolicies(SCOPE)).thenReturn(java.util.Collections.singletonList(policy));
+        ColumnMappingMapper.StoredColumn source = tagColumn(1, "sourceChannel");
+        ColumnMappingMapper.StoredColumn skill = tagColumn(2, "skillRequirements");
+        ColumnMappingMapper.StoredColumn description = tagColumn(3, "descriptionExcerpt");
+        when(columns.findColumns(SCOPE, 50)).thenReturn(java.util.Arrays.asList(source, skill, description));
+        assertThat(service.tagTexts(jwt, SCOPE, 50, 1, "standard.csv", input(bytes))).containsExactly("K8s", "SQL");
+        description.targetField = "skillRequirements";
+        assertThat(service.tagTexts(jwt, SCOPE, 50, 1, "standard.csv", input(bytes))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("AC-40 无来源文件使用正式预览，允许提交并保留职位描述")
+    void preparesSourceFreeFileForSubmission() throws Exception {
+        String csv = "企业名称,岗位名称,职位描述\n合成甲,工程师,负责 K8s 集群\n合成乙,测试员,联系电话：13800000001\n";
+        byte[] bytes = csv.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        Batch batch = new Batch();
+        batch.scopeId = SCOPE;
+        batch.id = 50;
+        batch.uploadedBy = 10101;
+        batch.revision = 2;
+        batch.status = "PENDING_VALIDATION";
+        batch.fileDigest = MessageDigest.getInstance("SHA-256").digest(bytes);
+        when(batches.findBatch(SCOPE, 50)).thenReturn(Optional.of(batch));
+        when(batches.lockBatch(SCOPE, 50)).thenReturn(Optional.of(batch));
+        when(visibility.canReadMapping(any(), org.mockito.ArgumentMatchers.anyLong(), any())).thenReturn(true);
+        ColumnMappingMapper.StoredColumn company = tagColumn(1, "companyName");
+        ColumnMappingMapper.StoredColumn job = tagColumn(2, "jobTitle");
+        ColumnMappingMapper.StoredColumn description = tagColumn(3, null);
+        company.confirmed = job.confirmed = true;
+        when(columns.findColumns(SCOPE, 50)).thenReturn(java.util.Arrays.asList(company, job, description));
+        assertThat(service.tagTexts(jwt, SCOPE, 50, 2, "standard.csv", input(bytes))).containsExactly("负责 K8s 集群");
+        description.confirmed = true;
+        description.targetField = "descriptionExcerpt";
+        when(scopes.findSourceUse(SCOPE, SourcePolicy.FILE_CHANNEL)).thenReturn(Optional.of(new SourceUse(202,true,RETAINED,RETAINED)));
+        when(batches.updatePreview(any())).thenReturn(1);
+        when(columns.updateSamples(org.mockito.ArgumentMatchers.anyLong(),org.mockito.ArgumentMatchers.anyLong(),
+                org.mockito.ArgumentMatchers.anyInt(),any())).thenReturn(1);
+        ImportBatchResult result = service.preview(jwt, SCOPE, 50, 2, "standard.csv", input(bytes));
+        assertThat(result.batch.status).isEqualTo("READY");
+        assertThat(result.insertCount).isEqualTo(2);
+        ArgumentCaptor<Row> captured = ArgumentCaptor.forClass(Row.class);
+        verify(batches,times(2)).insertRow(captured.capture());
+        assertThat(captured.getAllValues().get(0).obtainedAt).isNull();
+        assertThat(captured.getAllValues().get(0).fields).contains("负责 K8s 集群");
+        assertThat(captured.getAllValues().get(1).fields).doesNotContain("13800000001");
+        assertThat(service.tagTexts(jwt, SCOPE, 50, batch.revision, "standard.csv", input(bytes))).isEmpty();
+    }
+
+    private static ColumnMappingMapper.StoredColumn tagColumn(int index, String target) {
+        ColumnMappingMapper.StoredColumn column = new ColumnMappingMapper.StoredColumn();
+        column.sourceIndex = index;
+        column.targetField = target;
+        column.matchMethod = com.yt.data.parse.ImportTemplate.MatchMethod.SAME_NAME;
+        return column;
+    }
 
     @BeforeEach
     void preparesScopeAndGeneratedBatchIds() {
@@ -147,7 +220,7 @@ class ImportPreviewServiceTest {
         List<Row> saved = rows.getAllValues();
         assertThat(saved.get(6).issues).contains("INVALID_FIELD", "companyName", "企业名称必填");
         assertThat(saved.get(43).issues).contains("INVALID_FIELD", "headcount", "招聘人数须为正整数或留空");
-        assertThat(saved.get(90).issues).contains("MISSING_PROVENANCE", "至少填写原始链接或出处之一");
+        assertThat(saved.get(90).issues).contains("INVALID_FIELD", "岗位名称必填");
 
         ImportBatchResult badHeader = assertDoesNotThrow(() -> service.preview(jwt, SCOPE, "invalid.csv",
                 input("坏表头".getBytes(StandardCharsets.UTF_8))));

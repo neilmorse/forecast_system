@@ -99,19 +99,29 @@ public class ImportPreviewService {
     public ImportBatchResult preview(Jwt jwt, long scopeId, String filename, InputStream input) throws IOException {
         long userId = userId(jwt);
         authorization.check(jwt, Long.toString(scopeId), UPLOAD);
-        ParsedUpload parsed = parseUpload(filename, input, false);
+        ParsedUpload parsed = parseUpload(filename, input, null, (bytes, isCsv, limit, result) ->
+                isCsv ? csv.parse(bytes, limit) : excel.parse(bytes, limit));
         return savePreview(jwt, scopeId, userId, parsed.digest, parsed.rows, parsed.fileIssues());
     }
 
     // Implements: [REQ-01] [REQ-02] [AC-19] [AC-24] [AC-25] [AC-27]
     public ImportBatchResult upload(Jwt jwt, long scopeId, String filename, InputStream input) throws IOException {
+        return upload(jwt, scopeId, filename, input, null);
+    }
+
+    public ImportBatchResult upload(Jwt jwt, long scopeId, String filename, InputStream input, Integer sheetIndex) throws IOException {
         long actor = userId(jwt);
         authorization.check(jwt, Long.toString(scopeId), UPLOAD);
-        ParsedUpload parsed = parseUpload(filename, input, true);
+        if (sheetIndex != null && (sheetIndex < 0 || !filename.toLowerCase(Locale.ROOT).endsWith(".xlsx"))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "工作表索引仅适用于 Excel");
+        }
+        ParsedUpload parsed = parseUpload(filename, input, null, (bytes, isCsv, limit, result) ->
+                isCsv ? csv.parse(bytes, limit, result::sampleFields) : excel.parseMapping(bytes, limit, sheetIndex, result::sampleFields));
+        int index = sheetIndex == null ? 0 : sheetIndex;
         return transaction.execute(status -> {
             lockScope(scopes, scopeId);
             authorization.check(jwt, Long.toString(scopeId), UPLOAD);
-            Optional<ImportBatchResult> original = successful.find(scopeId, parsed.digest);
+            Optional<ImportBatchResult> original = successful.find(scopeId, parsed.digest, index);
             if (original.isPresent()) {
                 return original.get();
             }
@@ -119,6 +129,7 @@ public class ImportPreviewService {
             batch.scopeId = scopeId;
             batch.uploadedBy = actor;
             batch.fileDigest = parsed.digest;
+            batch.sheetIndex = index;
             batch.fileName = SourcePolicy.approvedBasename(filename);
             batch.status = parsed.issues.isEmpty() ? "MAPPING_REQUIRED" : "REJECTED";
             batch.revision = 1;
@@ -137,12 +148,17 @@ public class ImportPreviewService {
     // Implements: [AC-18] [AC-23] [AC-25] [AC-27] [AC-28] [AC-30]
     public ImportBatchResult preview(Jwt jwt, long scopeId, long batchId, long revision, String filename,
                                      InputStream input) throws IOException {
+        return preview(jwt, scopeId, batchId, revision, filename, input, Collections.emptyMap());
+    }
+
+    public ImportBatchResult preview(Jwt jwt, long scopeId, long batchId, long revision, String filename,
+                                     InputStream input, Map<String, String> defaults) throws IOException {
         long actor = userId(jwt);
         authorization.check(jwt, Long.toString(scopeId), PREVIEW);
         Batch original = previewBatch(actor, revision, batches.findBatch(scopeId, batchId));
         List<ColumnSelection> choices = confirmedColumns(mappings.findColumns(scopeId, batchId));
         ParsedUpload parsed = parseUpload(filename, input, original.fileDigest, (bytes, isCsv, limit, upload) ->
-                isCsv ? csv.parse(bytes, limit, choices) : excel.parse(bytes, limit, choices));
+                isCsv ? csv.parse(bytes, limit, choices) : excel.parseSelected(bytes, limit, original.sheetIndex, choices));
 
         return transaction.execute(status -> {
             lockScope(scopes, scopeId);
@@ -155,11 +171,13 @@ public class ImportPreviewService {
             // Every mapping write increments the locked batch revision. This also guards parsing in flight.
             List<StoredColumn> columns = mappings.findColumns(scopeId, batchId);
             List<String> targets = columns.stream().filter(c -> c.confirmed).map(c -> c.targetField).collect(Collectors.toList());
-            List<ImportRowValidator.Validation> validations = validator.validateMappedRows(targets, parsed.rows);
+            targets.addAll(defaults.keySet());
+            List<ImportRow> inputRows = parsed.rows.stream().map(row -> row.withSourceDefaults(defaults)).collect(Collectors.toList());
+            List<ImportRowValidator.Validation> validations = validator.validateMappedRows(targets, inputRows);
             List<PreparedRow> rows = new ArrayList<>();
             Map<String, ObjectNode> samples = new HashMap<>();
             for (int i = 0; i < parsed.rows.size(); i++) {
-                rows.add(prepareRow(scopeId, parsed.rows.get(i), validations.get(i), samples));
+                rows.add(prepareRow(scopeId, inputRows.get(i), validations.get(i), samples));
             }
             for (StoredColumn column : columns) {
                 String values = sampleJson(samples.get(column.targetField));
@@ -190,13 +208,79 @@ public class ImportPreviewService {
                 .map(c -> new ColumnSelection(c.sourceIndex, c.targetField, c.identityBasis)).collect(Collectors.toList());
     }
 
-    private ParsedUpload parseUpload(String filename, InputStream input, boolean forMapping) throws IOException {
-        return parseUpload(filename, input, null, (bytes, isCsv, limit, parsed) -> {
-            if (forMapping) {
-                return isCsv ? csv.parse(bytes, limit, parsed::sampleFields) : excel.parse(bytes, limit, parsed::sampleFields);
-            }
-            return isCsv ? csv.parse(bytes, limit) : excel.parse(bytes, limit);
+    public List<String> sourceHeaders(Jwt jwt, long scopeId, long batchId, long revision,
+                                      String filename, InputStream input) throws IOException {
+        authorization.check(jwt, Long.toString(scopeId), AuthorizationClient.Action.READ_MAPPING);
+        Batch batch = previewBatch(userId(jwt), revision, batches.findBatch(scopeId, batchId));
+        ParsedUpload parsed = parseUpload(filename, input, batch.fileDigest, (bytes, isCsv, limit, result) -> {
+            result.headers = isCsv ? csv.sourceHeaders(bytes) : excel.sourceHeaders(bytes, batch.sheetIndex);
+            return Collections.emptyList();
         });
+        if (!Arrays.equals(batch.fileDigest, parsed.digest)) throw new ResponseStatusException(HttpStatus.CONFLICT, FILE_MISMATCH);
+        if (parsed.headers == null) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "无法读取原文件表头");
+        return parsed.headers;
+    }
+
+    // AC-40: the provider receives only unique text from eligible, unambiguous columns.
+    public List<String> tagTexts(Jwt jwt, long scope, long id, long revision, String name, InputStream input) throws IOException {
+        authorization.check(jwt, Long.toString(scope), AuthorizationClient.Action.READ_MAPPING);
+        authorization.check(jwt, Long.toString(scope), AuthorizationClient.Action.QUERY_RESULT);
+        long actor = userId(jwt);
+        Batch batch = previewBatch(actor, revision, batches.findBatch(scope, id));
+        List<StoredColumn> columns = mappings.findColumns(scope, id);
+        java.util.function.Function<List<String>, Map<Integer,String>> select = headers -> tagColumns(columns, headers);
+        ParsedUpload parsed = parseUpload(name, input, batch.fileDigest, (bytes, isCsv, limit, upload) ->
+                isCsv ? csv.parse(bytes, limit, select) : excel.parseMapping(bytes, limit, batch.sheetIndex, select));
+        if (!Arrays.equals(parsed.digest, batch.fileDigest)) throw new ResponseStatusException(HttpStatus.CONFLICT, FILE_MISMATCH);
+        if (!parsed.issues.isEmpty()) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "无法读取技能列");
+        Map<Long, Set<String>> allowed = new HashMap<>();
+        scopes.modelPolicies(scope).forEach(p -> allowed.put(p.sourceId, sourcePolicy.displayFields(p.sourceId, p.displayFields)));
+        Map<String, Optional<SourceUse>> sources = new HashMap<>();
+        Set<String> texts = new java.util.LinkedHashSet<>();
+        for (ImportRow row : parsed.rows) {
+            Map<String, String> fields = row.getFields();
+            String channel = fields.get("sourceChannel");
+            if (ImportRow.isBlank(channel)) {
+                if (batch.uploadedBy != actor) continue;
+                Optional<SourceUse> filePolicy = sources.computeIfAbsent(SourcePolicy.FILE_CHANNEL, key -> scopes.findSourceUse(scope, key));
+                if (filePolicy.isPresent()) {
+                    SourceUse grant = filePolicy.get();
+                    if (!grant.canAcquire() || !allowed.getOrDefault(grant.getSourceId(), Collections.emptySet()).contains("descriptionExcerpt")
+                            || !sourcePolicy.retainFields(grant.getSourceId(), grant.getRetainFields()).contains("descriptionExcerpt")) continue;
+                }
+                String text = SourcePolicy.fileDescription(fields.get("descriptionExcerpt"));
+                if (!text.isEmpty()) texts.add(text);
+                continue;
+            }
+            Optional<SourceUse> use = sources.computeIfAbsent(channel, key -> scopes.findSourceUse(scope, key));
+            if (!use.isPresent() || !use.get().canAcquire()) continue;
+            SourceUse source = use.get();
+            Set<String> approved = allowed.getOrDefault(source.getSourceId(), Collections.emptySet());
+            Map<String, String> retained = sourcePolicy.retain(source, channel, fields, fields.get("descriptionExcerpt"));
+            for (String field : Arrays.asList("skillRequirements", "descriptionExcerpt")) {
+                String value = retained.get(field);
+                if (approved.contains(field) && !ImportRow.isBlank(value)) texts.add(value);
+            }
+        }
+        return new ArrayList<>(texts);
+    }
+
+    private static Map<Integer,String> tagColumns(List<StoredColumn> columns, List<String> headers) {
+        Map<Integer,String> selected = new LinkedHashMap<>();
+        Set<String> duplicates = new HashSet<>();
+        for (StoredColumn column : columns) {
+            String header = headers.get(column.sourceIndex - 1);
+            String target = column.targetField;
+            // A recognizable source still governs inference when the user skips that column for import.
+            if (Arrays.asList("来源渠道","授权来源","数据来源","来源").contains(header)) target = "sourceChannel";
+            else if (!column.confirmed && target == null) target = ImportTemplate.prefilledTarget(header);
+            if (!Arrays.asList("sourceChannel","skillRequirements","descriptionExcerpt").contains(target)) continue;
+            if (selected.containsValue(target)) duplicates.add(target);
+            selected.put(column.sourceIndex, target);
+        }
+        if (duplicates.contains("sourceChannel")) return Collections.emptyMap();
+        selected.values().removeAll(duplicates);
+        return selected;
     }
 
     private interface RowReader {
@@ -236,6 +320,7 @@ public class ImportPreviewService {
 
     private static final class ParsedUpload {
         byte[] digest;
+        List<String> headers;
         List<ColumnMapping> columns = Collections.emptyList();
         List<ImportRow> rows = Collections.emptyList();
         List<Map<String, Object>> issues = Collections.emptyList();
@@ -306,7 +391,7 @@ public class ImportPreviewService {
         return transaction.execute(status -> {
             lockScope(scopes, scopeId);
             authorization.check(jwt, Long.toString(scopeId), PREVIEW);
-            Optional<ImportBatchResult> original = successful.find(scopeId, digest);
+            Optional<ImportBatchResult> original = successful.find(scopeId, digest, 0);
             if (original.isPresent()) {
                 return original.get();
             }
@@ -404,30 +489,27 @@ public class ImportPreviewService {
         row.rowNumber = input.getRowNumber();
         Map<String, String> retained = new LinkedHashMap<>();
         String sourceChannel = input.getFields().get("sourceChannel");
-        // Implements: [INV-01] [AC-18] [AC-25]. Record missing input before applying retention.
-        row.sourceMissing = ImportRow.isBlank(sourceChannel);
-        if (!row.sourceMissing) {
-            Map<String, String> fields = new LinkedHashMap<>(validation.getValidRow().orElse(input).getFields());
-            validation.getIssues().forEach(problem -> problem.getFields().forEach(fields::remove));
-            try {
-                SourceUse source = sourcePolicy.requireSourceUse(scopeId, sourceChannel);
-                retained = sourcePolicy.retain(source, sourceChannel, fields, fields.getOrDefault("descriptionExcerpt", fields.get("jobDescription")));
-                if (samples != null && validation.getValidRow().isPresent()) {
-                    collectSamples(samples, source, retained);
-                }
-                if (retained.containsKey("sourceChannel")) {
-                    row.sourceId = source.getSourceId();
-                    // Implements: [AC-24] [AC-29]. Assess the input before applying the source projection.
-                    row.missingAnalysisFields = write(validation.missingAnalysisFields(
-                            sourcePolicy.retainFields(row.sourceId, source.getRetainFields()),
-                            sourcePolicy.displayFields(row.sourceId, source.getDisplayFields())));
-                }
-            } catch (AccessDeniedException denied) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "来源用途不允许访问", denied);
+        boolean fileOrigin = ImportRow.isBlank(sourceChannel);
+        if (fileOrigin) sourceChannel = SourcePolicy.FILE_CHANNEL;
+        Map<String, String> fields = new LinkedHashMap<>(validation.getValidRow().orElse(input).getFields());
+        validation.getIssues().forEach(problem -> problem.getFields().forEach(fields::remove));
+        try {
+            SourceUse source = fileOrigin ? sourcePolicy.fileImportPolicy(scopeId) : sourcePolicy.requireSourceUse(scopeId, sourceChannel);
+            retained = sourcePolicy.retain(source, sourceChannel, fields, fields.getOrDefault("descriptionExcerpt", fields.get("jobDescription")));
+            if (samples != null && validation.getValidRow().isPresent()) {
+                collectSamples(samples, source, retained);
             }
-            if (validation.getIssues().isEmpty()) {
-                validation = validator.validate(new ImportRow(row.rowNumber, retained));
-            }
+            if (!retained.containsKey("sourceChannel")) throw new AccessDeniedException("来源用途不允许留存来源");
+            row.sourceId = source.getSourceId();
+            // Implements: [AC-24] [AC-29]. Assess the input before applying the source projection.
+            row.missingAnalysisFields = write(validation.missingAnalysisFields(
+                    sourcePolicy.retainFields(row.sourceId, source.getRetainFields()),
+                    sourcePolicy.displayFields(row.sourceId, source.getDisplayFields())));
+        } catch (AccessDeniedException denied) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "来源用途不允许访问", denied);
+        }
+        if (validation.getIssues().isEmpty()) {
+            validation = validator.validate(new ImportRow(row.rowNumber, retained));
         }
         List<Map<String, Object>> issues = new ArrayList<>();
         for (ImportRowValidator.Issue problem : validation.getIssues()) {

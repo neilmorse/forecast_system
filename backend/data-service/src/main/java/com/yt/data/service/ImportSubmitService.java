@@ -96,7 +96,7 @@ public class ImportSubmitService {
                 if (batch.uploadedBy != ImportPreviewService.userId(jwt)) {
                     throw new ResponseStatusException(HttpStatus.NOT_FOUND);
                 }
-                Optional<ImportBatchResult> original = successful.find(scopeId, batch.fileDigest);
+                Optional<ImportBatchResult> original = successful.find(scopeId, batch.fileDigest, batch.sheetIndex);
                 if (original.isPresent()) {
                     return original;
                 }
@@ -109,7 +109,7 @@ public class ImportSubmitService {
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "导入批次不可用"));
             List<Map<String, String>> fields = new ArrayList<>();
             rows.forEach(row -> fields.add(sourcePolicy.checkRetainedRow(row)));
-            Optional<ImportBatchResult> committed = successful.find(scopeId, batch.fileDigest);
+            Optional<ImportBatchResult> committed = successful.find(scopeId, batch.fileDigest, batch.sheetIndex);
             if (committed.isPresent()) {
                 return committed;
             }
@@ -118,7 +118,7 @@ public class ImportSubmitService {
             }
             if ((!"READY".equals(batch.status) && !"REVIEW_REQUIRED".equals(batch.status)) || !"[]".equals(batch.issues)
                     || rows.isEmpty() || rows.stream().anyMatch(row -> row.action == null || row.sourceId == null
-                    || row.obtainedAt == null || visibility.rowIssues(row).stream().anyMatch(issue -> !"WARNING".equals(issue.severity)))) {
+                    || visibility.rowIssues(row).stream().anyMatch(issue -> !"WARNING".equals(issue.severity)))) {
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "导入批次不可提交");
             }
             List<FieldChange> changes = batches.findChanges(scopeId, batchId);
@@ -147,7 +147,7 @@ public class ImportSubmitService {
             }
 
             LocalDateTime completedAt = nowUtc();
-            int inserts = publish(batch, decisions, changes, completedAt);
+            int inserts = publish(batch, decisions, changes, completedAt, policies);
             requireOne(batches.commitBatch(scopeId, batch.id, revision, completedAt), "更新批次生效结果");
             successful.record(batch);
             batch.status = "COMMITTED";
@@ -236,7 +236,7 @@ public class ImportSubmitService {
         }
     }
 
-    private int publish(Batch batch, List<PreparedRow> decisions, List<FieldChange> changes, LocalDateTime completedAt) {
+    private int publish(Batch batch, List<PreparedRow> decisions, List<FieldChange> changes, LocalDateTime completedAt, Map<Long, DisplayPolicy> policies) {
         Map<Integer, Map<String, String>> approved = new HashMap<>();
         changes.forEach(change -> approved.computeIfAbsent(change.rowNumber, ignored -> new LinkedHashMap<>())
                 .put(change.field, change.proposedValue));
@@ -279,7 +279,7 @@ public class ImportSubmitService {
                     throw new IllegalStateException("字段出处未写入");
                 }
             }
-            boolean numberAdded = register(evidence, SOURCE_NUMBER, normalizeIdentifier(evidence.sourcePublicationNumber), registered);
+            boolean numberAdded = !SourcePolicy.FILE_CHANNEL.equals(policies.get(evidence.sourceId).sourceChannel) && register(evidence, SOURCE_NUMBER, normalizeIdentifier(evidence.sourcePublicationNumber), registered);
             boolean urlAdded = register(evidence, ORIGINAL_URL, normalizeIdentifier(evidence.originalUrl), registered);
             if ((numberAdded || urlAdded) && !newPublications.contains(evidence.publicationId)) {
                 versions.add(evidence.publicationId);

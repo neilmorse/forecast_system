@@ -45,7 +45,7 @@ public final class CsvImportParser {
 
     // Implements: [REQ-02] [AC-27]. Read using the identity basis supplied for each source position.
     public List<ImportRow> parse(InputStream input, int maxDataRows, List<ColumnSelection> choices) throws IOException {
-        return read(input, maxDataRows, headers -> ColumnSelection.selectedFields(headers, choices));
+        return read(input, maxDataRows, headers -> ColumnSelection.importFields(headers, choices));
     }
 
     private List<ImportRow> read(InputStream input, int maxDataRows,
@@ -58,12 +58,13 @@ public final class CsvImportParser {
             if (!records.hasNext()) {
                 throw new ImportTemplateException(rowNumber, "第 1 行缺少表头");
             }
-            Map<Integer, String> fieldsByColumn = selectColumns.apply(records.next().toList());
+            List<String> headers = records.next().toList();
+            Map<Integer, String> fieldsByColumn = selectColumns.apply(headers);
             List<ImportRow> rows = new ArrayList<>();
             rowNumber++;
             while (records.hasNext()) {
                 UploadLimits.checkRow(rowNumber, maxDataRows);
-                readRow(records.next(), fieldsByColumn, rowNumber, rows);
+                readRow(records.next(), headers, fieldsByColumn, rowNumber, rows);
                 rowNumber++;
             }
             return rows;
@@ -79,7 +80,15 @@ public final class CsvImportParser {
         }
     }
 
-    private static void readRow(CSVRecord record, Map<Integer, String> fieldsByColumn, int rowNumber, List<ImportRow> rows) {
+    public List<String> sourceHeaders(InputStream input) throws IOException {
+        try (Reader reader = new InputStreamReader(BOMInputStream.builder().setInputStream(input).get(),
+                StandardCharsets.UTF_8.newDecoder());
+             CSVParser csv = CSVParser.builder().setReader(reader).setFormat(FORMAT).get()) {
+            return csv.iterator().next().toList();
+        }
+    }
+
+    private static void readRow(CSVRecord record, List<String> headers, Map<Integer, String> fieldsByColumn, int rowNumber, List<ImportRow> rows) {
         Map<String, String> fields = new LinkedHashMap<>();
         boolean hasData = false;
         for (int sourceIndex = 1; sourceIndex <= record.size(); sourceIndex++) {
@@ -92,9 +101,7 @@ public final class CsvImportParser {
                 throw new ImportTemplateException(rowNumber, "第 " + sourceIndex + " 列有数据但缺少表头");
             }
             hasData = true;
-            if (field != null) {
-                fields.put(field, value);
-            }
+            ImportRow.putMappedCell(fields, headers.get(sourceIndex - 1), field, value);
         }
         if (hasData) {
             rows.add(new ImportRow(rowNumber, fields));

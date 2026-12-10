@@ -47,6 +47,46 @@ class MappedPreviewTest extends ImportApiTestSupport {
             + "合成公司,设备工程师,合成招聘公告甲,2026-11-26T09:02:00+08:00,合成交付表第 2 行\n";
     private final Jwt creator = Jwt.withTokenValue("preview").header("alg", "RS256").subject("10101").build();
 
+    @Test
+    @org.junit.jupiter.api.DisplayName("AC-38 不同工作表分别映射、预览和提交，重复选择返回原批次")
+    void commitsEachWorksheetOnce() throws Exception {
+        MockMultipartFile file;
+        String[] names = {"一月", "二月"};
+        try (org.apache.poi.xssf.usermodel.XSSFWorkbook book = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
+             java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream()) {
+            for (String name : names) {
+                org.apache.poi.ss.usermodel.Sheet sheet = book.createSheet(name);
+                int number = 0;
+                for (String line : CSV.replace("设备工程师", name + "工程师").split("\n")) {
+                    org.apache.poi.ss.usermodel.Row row = sheet.createRow(number++);
+                    String[] cells = line.split(",");
+                    for (int i = 0; i < cells.length; i++) row.createCell(i).setCellValue(cells[i]);
+                }
+            }
+            book.write(bytes);
+            file = new MockMultipartFile("file", "招聘.xlsx", "application/octet-stream", bytes.toByteArray());
+        }
+        JsonNode selection = body(mvc.perform(multipart(batches()).file(file).with(jwt().jwt(creator)))
+                .andExpect(status().isOk()).andReturn());
+        assertThat(selection.required("worksheets")).isEqualTo(json.valueToTree(names));
+        mvc.perform(multipart(batches()).file(file).param("sheetIndex", "2").with(jwt().jwt(creator)))
+                .andExpect(status().isBadRequest());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM import_batch WHERE scope_id=?", Integer.class, scopeId)).isZero();
+        for (int sheetIndex = 0; sheetIndex < names.length; sheetIndex++) {
+            String index = Integer.toString(sheetIndex);
+            String id = body(mvc.perform(multipart(batches()).file(file).param("sheetIndex", index).with(jwt().jwt(creator)))
+                    .andExpect(status().isCreated()).andReturn()).required("id").textValue();
+            saveAliases(id, true);
+            ready(id, "2", file, 1);
+            submit(id, "3").andExpect(status().isOk());
+            JsonNode original = body(mvc.perform(multipart(batches()).file(file).param("sheetIndex", index).with(jwt().jwt(creator)))
+                    .andExpect(status().isOk()).andReturn());
+            assertThat(original.required("id").textValue()).isEqualTo(id);
+        }
+        assertThat(jdbc.queryForList("SELECT job_title FROM recruitment_publication WHERE scope_id=?", String.class, scopeId))
+                .containsExactlyInAnyOrder("一月工程师", "二月工程师");
+    }
+
     @ParameterizedTest(name = "AC-27/30 {0} 保留映射和当前批次，可用原文件及当前修订重试")
     @ValueSource(strings = {"FILE_MISMATCH", "BATCH_REVISION_CONFLICT"})
     void correctablePreviewErrors(String code) throws Exception {
@@ -87,33 +127,20 @@ class MappedPreviewTest extends ImportApiTestSupport {
     }
 
     @Test
-    void ac28MissingMappingKeepsPendingBatchWithNoRowNumber() throws Exception {
-        String id = upload(csv(CSV));
+    void ac28RecognizedSourceCanBeSkippedInMapping() throws Exception {
+        MockMultipartFile file = csv(CSV);
+        String id = upload(file);
         saveAliases(id, false);
-        Map<String, List<Map<String, Object>>> before = snapshot();
-        ObjectNode rejected = error(preview(id, "2", csv(CSV)), 422, "MISSING_REQUIRED_MAPPING");
-        ObjectNode expected = contract("missing-mapping.json").deepCopy();
-        expected.put("batchId", id).set("requestId", rejected.required("requestId"));
-        assertThat(rejected).isEqualTo(expected);
-        assertThat(snapshot()).usingRecursiveComparison().isEqualTo(before);
-        noFormalWrites();
+        preview(id, "2", file).andExpect(status().isOk());
     }
 
     @Test
-    void ac18MappedButEmptySourceRejectsWholeBatchWithRowAndField() throws Exception {
+    void ac28MappedButEmptySourceCanBeSubmitted() throws Exception {
         MockMultipartFile file = csv(CSV + "第二家公司,采购员,,2026-11-26T10:00:00+08:00,合成交付表第 3 行\n");
         String id = upload(file);
         saveAliases(id, true);
-        ObjectNode rejected = error(preview(id, "2", file), 422, "UNPROCESSABLE_ENTITY");
-        assertThat(rejected.required("batchId").textValue()).isEqualTo(id);
-        assertThat(rejected.at("/issues/0/rowNumber").intValue()).isEqualTo(3);
-        assertThat(rejected.at("/issues/0/field").textValue()).isEqualTo("sourceChannel");
-        assertThat(rejected.at("/issues/0/message").textValue()).isEqualTo("来源渠道必填");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM import_batch WHERE scope_id=? AND id=? AND status='REJECTED' "
-                + "AND revision=3 AND completed_at=processed_at", Integer.class, scopeId, id)).isOne();
-        noFormalWrites();
-        error(submit(id, "3"), 422, "UNPROCESSABLE_ENTITY");
-        noFormalWrites();
+        preview(id, "2", file).andExpect(status().isOk());
+        submit(id, "3").andExpect(status().isOk());
     }
 
     @ParameterizedTest(name = "AC-27/29 同批 {0} 预览保存行与匹配快照，提交才写正式记录")
@@ -257,7 +284,7 @@ class MappedPreviewTest extends ImportApiTestSupport {
     void rejectsIdeographicSpaceInRequiredFields(Format format) throws Exception {
         JsonNode samples = ImportCaseFiles.load();
         ((ObjectNode) samples.required("rows").required("first")).put("companyName", "　");
-        ((ObjectNode) samples.required("rows").required("differentIdentifiers")).put("sourceChannel", "　");
+        ((ObjectNode) samples.required("rows").required("differentIdentifiers")).put("jobTitle", "　");
         ((ObjectNode) samples.required("cases")).putObject("blank").putObject("files")
                 .putArray("upload").add("first").add("differentIdentifiers");
         byte[] bytes = ImportCaseFiles.generate(samples, "blank", format).get("upload");
@@ -269,7 +296,7 @@ class MappedPreviewTest extends ImportApiTestSupport {
         assertThat(result.at("/issues/0/rowNumber").intValue()).isEqualTo(2);
         assertThat(result.at("/issues/0/field").textValue()).isEqualTo("companyName");
         assertThat(result.at("/issues/1/rowNumber").intValue()).isEqualTo(3);
-        assertThat(result.at("/issues/1/field").textValue()).isEqualTo("sourceChannel");
+        assertThat(result.at("/issues/1/field").textValue()).isEqualTo("jobTitle");
         noFormalWrites();
     }
 

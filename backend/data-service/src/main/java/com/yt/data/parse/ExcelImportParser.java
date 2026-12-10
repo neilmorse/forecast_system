@@ -30,39 +30,66 @@ public final class ExcelImportParser {
     }
 
     public List<ImportRow> parse(InputStream input, int maxDataRows) throws IOException {
-        return read(input, maxDataRows, ImportTemplate::fieldsByColumn);
+        return read(input, maxDataRows, null, ImportTemplate::fieldsByColumn);
     }
 
     // Implements: [REQ-02] [AC-27]. Supply column selections for the source headers in file order.
     public List<ImportRow> parse(InputStream input, int maxDataRows,
                                  Function<List<String>, Map<Integer, String>> selectColumns) throws IOException {
-        return read(input, maxDataRows, headers -> ImportTemplate.selectedFields(headers, selectColumns.apply(headers)));
+        return read(input, maxDataRows, null, headers -> ImportTemplate.selectedFields(headers, selectColumns.apply(headers)));
     }
 
     // Implements: [REQ-02] [AC-27]. Read using the identity basis supplied for each source position.
     public List<ImportRow> parse(InputStream input, int maxDataRows, List<ColumnSelection> choices) throws IOException {
-        return read(input, maxDataRows, headers -> ColumnSelection.selectedFields(headers, choices));
+        return read(input, maxDataRows, null, headers -> ColumnSelection.importFields(headers, choices));
     }
 
-    private List<ImportRow> read(InputStream input, int maxDataRows,
+    public List<ImportRow> parseMapping(InputStream input, int maxDataRows, Integer sheetIndex,
+                                        Function<List<String>, Map<Integer, String>> selectColumns) throws IOException {
+        return read(input, maxDataRows, sheetIndex, headers -> ImportTemplate.selectedFields(headers, selectColumns.apply(headers)));
+    }
+
+    public List<ImportRow> parseSelected(InputStream input, int maxDataRows, int sheetIndex, List<ColumnSelection> choices) throws IOException {
+        return read(input, maxDataRows, sheetIndex, headers -> ColumnSelection.importFields(headers, choices));
+    }
+
+    public static final class SelectionRequired extends RuntimeException {
+        public final List<String> worksheets;
+
+        SelectionRequired(XSSFWorkbook workbook) {
+            worksheets = new ArrayList<>();
+            for (int i = 0; i < workbook.getNumberOfSheets(); i++) worksheets.add(workbook.getSheetName(i));
+        }
+    }
+
+    private List<ImportRow> read(InputStream input, int maxDataRows, Integer sheetIndex,
                                  Function<List<String>, Map<Integer, String>> selectColumns) throws IOException {
         try (XSSFWorkbook workbook = new XSSFWorkbook(input, false)) {
-            if (workbook.getNumberOfSheets() != 1) {
-                throw new ImportTemplateException(1, "Excel 模板须包含一个招聘发布工作表");
-            }
-            XSSFSheet sheet = workbook.getSheetAt(0);
-            Map<Integer, String> fieldsByColumn = selectColumns.apply(readHeader(sheet.getRow(0)));
+            int count = workbook.getNumberOfSheets();
+            if (count == 0) throw new ImportTemplateException(1, "Excel 工作簿缺少工作表");
+            if (count > 1 && sheetIndex == null) throw new SelectionRequired(workbook);
+            int index = sheetIndex == null ? 0 : sheetIndex;
+            if (index < 0 || index >= count) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "选定的工作表不存在");
+            XSSFSheet sheet = workbook.getSheetAt(index);
+            List<String> headers = readHeader(sheet.getRow(0));
+            Map<Integer, String> fieldsByColumn = selectColumns.apply(headers);
             List<ImportRow> rows = new ArrayList<>();
             for (Row row : sheet) {
                 if (row.getRowNum() == 0) {
                     continue;
                 }
                 UploadLimits.checkRow(row.getRowNum() + 1, maxDataRows);
-                readRow(row, fieldsByColumn, rows);
+                readRow(row, headers, fieldsByColumn, rows);
             }
             return rows;
         } catch (POIXMLException malformed) {
             throw new ImportTemplateException(1, "Excel 工作簿结构无效", malformed);
+        }
+    }
+
+    public List<String> sourceHeaders(InputStream input, int sheetIndex) throws IOException {
+        try (XSSFWorkbook workbook = new XSSFWorkbook(input, false)) {
+            return readHeader(workbook.getSheetAt(sheetIndex).getRow(0));
         }
     }
 
@@ -81,7 +108,7 @@ public final class ExcelImportParser {
         return headers;
     }
 
-    private static void readRow(Row row, Map<Integer, String> fieldsByColumn, List<ImportRow> rows) {
+    private static void readRow(Row row, List<String> headers, Map<Integer, String> fieldsByColumn, List<ImportRow> rows) {
         Map<String, String> fields = new LinkedHashMap<>();
         boolean hasData = false;
         for (Cell cell : row) {
@@ -96,9 +123,7 @@ public final class ExcelImportParser {
                         "第 " + sourceIndex + " 列有数据但缺少表头");
             }
             hasData = true;
-            if (field != null) {
-                fields.put(field, value);
-            }
+            ImportRow.putMappedCell(fields, headers.get(sourceIndex - 1), field, value);
         }
         if (hasData) {
             rows.add(new ImportRow(row.getRowNum() + 1, fields));

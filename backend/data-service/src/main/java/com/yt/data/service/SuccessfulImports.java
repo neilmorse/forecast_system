@@ -27,8 +27,8 @@ final class SuccessfulImports {
     }
 
     // Implements: [AC-19] [AC-25] [INV-07]. Caller holds the scope lock and has rechecked the current action.
-    Optional<ImportBatchResult> find(long scopeId, byte[] digest) {
-        return successful.find(scopeId, digest).map(original -> {
+    Optional<ImportBatchResult> find(long scopeId, byte[] digest, int sheetIndex) {
+        return successful.find(scopeId, digest, sheetIndex).map(original -> {
             if (!"COMMITTED".equals(original.status)) {
                 throw new IllegalStateException("成功文件关联的导入批次未生效");
             }

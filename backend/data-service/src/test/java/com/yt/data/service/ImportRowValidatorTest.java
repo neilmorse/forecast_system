@@ -32,9 +32,23 @@ class ImportRowValidatorTest {
     private static final String PROVENANCE = "合成招聘公告甲第 1 条";
     private final ImportRowValidator validator = new ImportRowValidator();
 
+    @org.junit.jupiter.api.Test
+    @org.junit.jupiter.api.DisplayName("AC-40 本表来源补空且优先使用逐行值")
+    void fillsOnlyMissingSourceValues() {
+        Map<String,String> fields = validFields();
+        fields.put("provenance", "  ");
+        Map<String,String> defaults = new LinkedHashMap<>();
+        defaults.put("sourceChannel", "其他来源");
+        defaults.put("provenance", "本表出处");
+        Validation result = validator.validateMappedRows(fields.keySet(),
+                Collections.singletonList(new ImportRow(2, fields).withSourceDefaults(defaults))).get(0);
+        assertThat(result.getValidRow().get().getFields()).containsEntry("provenance", "本表出处")
+                .containsEntry("sourceChannel", fields.get("sourceChannel"));
+    }
+
     // Implements: [REQ-02] [AC-18]
     @ParameterizedTest(name = "AC-18 {1}必填，缺失和纯空白均可定位")
-    @CsvSource({"companyName,企业名称", "jobTitle,岗位名称", "sourceChannel,来源渠道", "obtainedAt,取得时间"})
+    @CsvSource({"companyName,企业名称", "jobTitle,岗位名称"})
     void reportsEachRequiredField(String field, String label) {
         Map<String, String> fields = validFields();
         fields.remove(field);
@@ -49,30 +63,25 @@ class ImportRowValidatorTest {
     }
 
     // Implements: [REQ-02] [AC-02] [AC-18]
-    @ParameterizedTest(name = "AC-02/AC-18 原始链接与出处至少一项存在 [{0}, {1}]")
+    @ParameterizedTest(name = "AC-02/AC-18 原始链接与出处可以留空 [{0}, {1}]")
     @MethodSource("provenanceValues")
-    void checksTheOriginalUrlAndProvenanceTogether(String originalUrl, String provenance, boolean valid) {
+    void checksTheOriginalUrlAndProvenanceTogether(String originalUrl, String provenance) {
         Map<String, String> fields = validFields();
         fields.put("originalUrl", originalUrl);
         fields.put("provenance", provenance);
 
         Validation result = validator.validate(new ImportRow(ROW_NUMBER, fields));
-        if (valid) {
-            assertThat(result.getIssues()).isEmpty();
-            assertThat(result.getValidRow()).isPresent();
-        } else {
-            assertIssue(result, "MISSING_PROVENANCE", Arrays.asList("originalUrl", "provenance"),
-                    "至少填写原始链接或出处之一");
-        }
+        assertThat(result.getIssues()).isEmpty();
+        assertThat(result.getValidRow()).isPresent();
     }
 
     static Stream<Arguments> provenanceValues() {
         return Stream.of(
-                Arguments.of(ORIGINAL_URL, null, true),
-                Arguments.of(null, PROVENANCE, true),
-                Arguments.of(ORIGINAL_URL, PROVENANCE, true),
-                Arguments.of(null, null, false),
-                Arguments.of(" ", "\t", false));
+                Arguments.of(ORIGINAL_URL, null),
+                Arguments.of(null, PROVENANCE),
+                Arguments.of(ORIGINAL_URL, PROVENANCE),
+                Arguments.of(null, null),
+                Arguments.of(" ", "\t"));
     }
 
     // Implements: [REQ-02] [AC-02]
@@ -154,8 +163,7 @@ class ImportRowValidatorTest {
                     .containsExactly(
                             tuple(8, "INVALID_FIELD", Collections.singletonList("companyName"), "企业名称必填"),
                             tuple(45, "INVALID_FIELD", Collections.singletonList("headcount"), "招聘人数须为正整数或留空"),
-                            tuple(92, "MISSING_PROVENANCE", Arrays.asList("originalUrl", "provenance"),
-                                    "至少填写原始链接或出处之一"));
+                            tuple(92, "INVALID_FIELD", Collections.singletonList("jobTitle"), "岗位名称必填"));
         }
     }
 

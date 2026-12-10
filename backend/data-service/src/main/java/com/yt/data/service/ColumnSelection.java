@@ -35,6 +35,19 @@ public final class ColumnSelection {
         return fields;
     }
 
+    // Keep an explicitly identified source governed by its own policy even if skipped in the UI.
+    public static Map<Integer,String> importFields(List<String> headers, List<ColumnSelection> choices) {
+        Map<Integer,String> fields = selectedFields(headers, choices);
+        for (int i = 0; i < headers.size(); i++) {
+            if (!java.util.Arrays.asList("来源渠道", "授权来源", "数据来源", "来源").contains(headers.get(i))) continue;
+            if ("sourceChannel".equals(fields.get(i + 1))) continue;
+            if (fields.get(i + 1) != null || fields.containsValue("sourceChannel"))
+                throw new ImportTemplateException(1, "请核对原文件的来源渠道映射");
+            fields.put(i + 1, "sourceChannel");
+        }
+        return fields;
+    }
+
     static List<ColumnMapping> selectedColumns(List<String> headers, List<ColumnSelection> choices) {
         List<ColumnMapping> columns = ImportTemplate.prefill(headers);
         Map<Integer, ColumnSelection> byIndex = new HashMap<>();

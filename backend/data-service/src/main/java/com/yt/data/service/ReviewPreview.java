@@ -71,12 +71,14 @@ final class ReviewPreview {
         for (PreparedRow prepared : valid) {
             Row row = prepared.row;
             prepared.visibleName = canDisplayName(policies.get(row.sourceId));
-            List<Evidence> evidence = identifierEvidence(prepared, unbound);
+            DisplayPolicy policy = policies.get(row.sourceId);
+            String qualifiedNumber = policy != null && SourcePolicy.FILE_CHANNEL.equals(policy.sourceChannel) ? null : row.sourcePublicationNumber;
+            List<Evidence> evidence = identifierEvidence(prepared, unbound, qualifiedNumber);
             if (!prepared.issues.isEmpty()) {
                 continue;
             }
             Map<String, String> input = new LinkedHashMap<>(prepared.fields);
-            input.put("sourcePublicationNumber", row.sourcePublicationNumber);
+            input.put("sourcePublicationNumber", qualifiedNumber);
             input.put("originalUrl", row.originalUrl);
             List<Publication> candidates = prepared.visibleName ? visibleCandidates(scopeId, prepared.name(), policies,
                     projections) : Collections.emptyList();
@@ -90,7 +92,7 @@ final class ReviewPreview {
                     }
                 }
             }
-            entries.add(new Entry(row.rowNumber, row.sourceId, row.sourcePublicationNumber, row.originalUrl,
+            entries.add(new Entry(row.rowNumber, row.sourceId, qualifiedNumber, row.originalUrl,
                     prepared.fields, match));
             byNumber.put(row.rowNumber, prepared);
         }
@@ -140,10 +142,10 @@ final class ReviewPreview {
         return index;
     }
 
-    private List<Evidence> identifierEvidence(PreparedRow prepared, Map<String, List<Evidence>> unbound) {
+    private List<Evidence> identifierEvidence(PreparedRow prepared, Map<String, List<Evidence>> unbound, String qualifiedNumber) {
         Row row = prepared.row;
         List<Evidence> found = new ArrayList<>();
-        String number = normalizeIdentifier(row.sourcePublicationNumber);
+        String number = normalizeIdentifier(qualifiedNumber);
         String url = normalizeIdentifier(row.originalUrl);
         if (!number.isEmpty()) {
             identities.findIdentifier(row.scopeId, SOURCE_NUMBER, digest(Long.toString(row.sourceId), number)).ifPresent(item -> {

@@ -193,7 +193,7 @@ class ConcurrentImportTest extends ReviewServiceTestSupport {
     }
 
     private void assertWrittenOnce(Batch batch) {
-        assertThat(successful.find(scope, batch.fileDigest)).hasValueSatisfying(original -> {
+        assertThat(successful.find(scope, batch.fileDigest, batch.sheetIndex)).hasValueSatisfying(original -> {
             assertThat(original.id).isEqualTo(batch.id);
             assertThat(original.status).isEqualTo("COMMITTED");
         });

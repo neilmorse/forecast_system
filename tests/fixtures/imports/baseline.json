@@ -69,7 +69,7 @@
       "errors": [
         { "rowNumber": 8, "fields": ["企业名称"], "reason": "企业名称必填" },
         { "rowNumber": 45, "fields": ["招聘人数"], "reason": "招聘人数须为正整数或留空" },
-        { "rowNumber": 92, "fields": ["原始链接", "出处"], "reason": "至少填写原始链接或出处之一" }
+        { "rowNumber": 92, "fields": ["岗位名称"], "reason": "岗位名称必填" }
       ]
     }
   }

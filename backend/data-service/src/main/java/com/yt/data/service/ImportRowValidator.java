@@ -8,7 +8,6 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -23,12 +22,9 @@ import java.util.regex.Pattern;
 public final class ImportRowValidator {
     private static final String INVALID_FIELD = "INVALID_FIELD";
     private static final String MISSING_REQUIRED_MAPPING = "MISSING_REQUIRED_MAPPING";
-    private static final String MISSING_PROVENANCE = "MISSING_PROVENANCE";
     private static final String OBTAINED_AT = "obtainedAt";
     private static final String PUBLISHED_ON = "publishedOn";
     private static final String HEADCOUNT = "headcount";
-    private static final String ORIGINAL_URL = "originalUrl";
-    private static final String PROVENANCE = "provenance";
     private static final Pattern POSITIVE_HEADCOUNT = Pattern.compile("0*([1-9][0-9]*)");
 
     // Implements: [REQ-02] [AC-18] [AC-28]. Validate the file mapping before its logical rows.
@@ -79,13 +75,6 @@ public final class ImportRowValidator {
         List<Issue> issues = new ArrayList<>();
         requireField(issues, rowNumber, present, "companyName", "企业名称");
         requireField(issues, rowNumber, present, "jobTitle", "岗位名称");
-        requireField(issues, rowNumber, present, "sourceChannel", "来源渠道");
-        requireField(issues, rowNumber, present, OBTAINED_AT, "取得时间");
-        if (!present.contains(ORIGINAL_URL) && !present.contains(PROVENANCE)) {
-            issues.add(new Issue(rowNumber, rowNumber == null ? MISSING_REQUIRED_MAPPING : MISSING_PROVENANCE,
-                    Arrays.asList(ORIGINAL_URL, PROVENANCE), rowNumber == null
-                    ? "至少映射原始链接或出处之一" : "至少填写原始链接或出处之一"));
-        }
         return issues;
     }
 

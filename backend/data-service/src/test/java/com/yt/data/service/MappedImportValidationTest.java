@@ -35,7 +35,7 @@ class MappedImportValidationTest {
 
     // Implements: [REQ-02] [AC-18] [AC-28]
     @ParameterizedTest(name = "AC-28 缺少 {0} 映射只定位目标，映射齐备但第 3 行为空则定位行和字段")
-    @CsvSource({"companyName,企业名称", "jobTitle,岗位名称", "sourceChannel,来源渠道", "obtainedAt,取得时间"})
+    @CsvSource({"companyName,企业名称", "jobTitle,岗位名称"})
     void distinguishesMissingMappingFromMissingValue(String field, String label) {
         Map<String, String> fields = validFields();
         List<String> targets = new ArrayList<>(fields.keySet());
@@ -60,7 +60,7 @@ class MappedImportValidationTest {
     @CsvSource({"false,false,false,false", "true,false,false,false", "false,true,false,false",
             "true,true,false,false", "true,false,true,false", "false,true,false,true",
             "true,true,true,false", "true,true,false,true", "true,true,true,true"})
-    void requiresAtLeastOneProvenanceMappingAndValue(boolean mapUrl, boolean mapProvenance,
+    void acceptsOptionalProvenanceMappingAndValue(boolean mapUrl, boolean mapProvenance,
                                                      boolean hasUrl, boolean hasProvenance) {
         Map<String, String> fields = validFields();
         fields.remove("provenance");
@@ -70,18 +70,7 @@ class MappedImportValidationTest {
         if (hasUrl) fields.put("originalUrl", "https://example.test/notice/7");
         if (hasProvenance) fields.put("provenance", "合成交付表第 3 行");
 
-        if (!mapUrl && !mapProvenance) {
-            assertThatThrownBy(() -> validate(targets, fields)).isInstanceOfSatisfying(MissingRequiredMapping.class,
-                    error -> assertThat(error.issues).extracting(Issue::getRowNumber, Issue::getCode, Issue::getFields)
-                            .containsExactly(tuple(null, "MISSING_REQUIRED_MAPPING", Arrays.asList("originalUrl", "provenance"))));
-        } else if (!hasUrl && !hasProvenance) {
-            Validation invalid = validate(targets, fields);
-            assertThat(invalid.getValidRow()).isEmpty();
-            assertThat(invalid.getIssues()).extracting(Issue::getRowNumber, Issue::getFields, Issue::getMessage)
-                    .containsExactly(tuple(ROW, Arrays.asList("originalUrl", "provenance"), "至少填写原始链接或出处之一"));
-        } else {
-            assertThat(validate(targets, fields).getValidRow()).isPresent();
-        }
+        assertThat(validate(targets, fields).getValidRow()).isPresent();
     }
 
     // Implements: [AC-28]. Mapping coverage is checked even in the absence of data rows.
@@ -89,9 +78,7 @@ class MappedImportValidationTest {
     void reportsAllMissingRequiredMappingsBeforeReadingRows() {
         assertThatThrownBy(() -> validator.validateMappedRows(Arrays.asList(null, "jobTitle"), Collections.emptyList()))
                 .isInstanceOfSatisfying(MissingRequiredMapping.class, error -> assertThat(error.issues)
-                        .extracting(Issue::getFields).containsExactly(Collections.singletonList("companyName"),
-                                Collections.singletonList("sourceChannel"), Collections.singletonList("obtainedAt"),
-                                Arrays.asList("originalUrl", "provenance")));
+                        .extracting(Issue::getFields).containsExactly(Collections.singletonList("companyName")));
     }
 
     // Implements: [AC-02] [AC-18]

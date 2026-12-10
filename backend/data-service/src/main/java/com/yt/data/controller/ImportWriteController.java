@@ -53,8 +53,9 @@ public class ImportWriteController {
 
     // Implements: [REQ-01] [REQ-02] [AC-19] [AC-24] [AC-25] [AC-27]
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<BatchView> upload(@AuthenticationPrincipal Jwt jwt, @PathVariable long scopeId,
-                                            @RequestPart("file") MultipartFile file) throws IOException {
+    public ResponseEntity<?> upload(@AuthenticationPrincipal Jwt jwt, @PathVariable long scopeId,
+                                            @RequestPart("file") MultipartFile file,
+                                            @RequestParam(required = false) Integer sheetIndex) throws IOException {
         requirePositive(scopeId);
         String filename = file.getOriginalFilename();
         if (file.isEmpty() || filename == null || filename.trim().isEmpty()) {
@@ -62,7 +63,9 @@ public class ImportWriteController {
         }
         ImportBatchResult result;
         try (InputStream contents = file.getInputStream()) {
-            result = previews.upload(jwt, scopeId, filename, contents);
+            result = previews.upload(jwt, scopeId, filename, contents, sheetIndex);
+        } catch (com.yt.data.parse.ExcelImportParser.SelectionRequired selection) {
+            return ResponseEntity.ok(java.util.Collections.singletonMap("worksheets", selection.worksheets));
         }
         if ("MAPPING_REQUIRED".equals(result.batch.status)) {
             ImportRequestLog.batch(result.batch.id, 0);
@@ -75,10 +78,23 @@ public class ImportWriteController {
         return ResponseEntity.ok(dto.toBatch(requireVisible(visible).summary));
     }
 
+    @PostMapping(path = "/{batchId}/mapping", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<java.util.List<String>> sourceHeaders(@AuthenticationPrincipal Jwt jwt, @PathVariable long scopeId,
+            @PathVariable long batchId, @RequestParam String revision, @RequestPart("file") MultipartFile file) throws IOException {
+        String name = file.getOriginalFilename();
+        if (file.isEmpty() || name == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        try (InputStream input = file.getInputStream()) {
+            return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(
+                    previews.sourceHeaders(jwt, requirePositive(scopeId), requirePositive(batchId),
+                            readRevisionValue(TextNode.valueOf(revision)), name, input));
+        }
+    }
+
     // Implements: [AC-18] [AC-25] [AC-27] [AC-28] [AC-30]
     @PostMapping(path = "/{batchId}/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public BatchView preview(@AuthenticationPrincipal Jwt jwt, @PathVariable long scopeId, @PathVariable long batchId,
-                             @RequestPart("file") MultipartFile file, @RequestParam("revision") String revision) throws IOException {
+                             @RequestPart("file") MultipartFile file, @RequestParam("revision") String revision,
+                             @RequestParam java.util.Map<String, String> parameters) throws IOException {
         requirePositive(scopeId);
         requirePositive(batchId);
         long current = readRevisionValue(TextNode.valueOf(revision));
@@ -88,7 +104,12 @@ public class ImportWriteController {
         }
         ImportBatchResult result;
         try (InputStream contents = file.getInputStream()) {
-            result = previews.preview(jwt, scopeId, batchId, current, name, contents);
+            java.util.Map<String, String> defaults = new java.util.LinkedHashMap<>();
+            for (String field : java.util.Arrays.asList("sourceChannel", "obtainedAt", "originalUrl", "provenance")) {
+                String value = parameters.get(field);
+                if (!com.yt.data.parse.ImportRow.isBlank(value)) defaults.put(field, value.trim());
+            }
+            result = previews.preview(jwt, scopeId, batchId, current, name, contents, defaults);
         } catch (MissingRequiredMapping missing) {
             throw new ApiExceptionHandler.MissingMapping(batchId, missing);
         }

@@ -15,12 +15,12 @@ import java.util.Optional;
 
 @Mapper
 public interface ImportBatchMapper {
-    String BATCH_COLUMNS = "id, scope_id AS scopeId, uploaded_by AS uploadedBy, file_digest AS fileDigest, "
+    String BATCH_COLUMNS = "id, scope_id AS scopeId, uploaded_by AS uploadedBy, file_digest AS fileDigest, sheet_index AS sheetIndex, "
             + "status, revision, file_name AS fileName, processed_at AS processedAt, created_at AS createdAt, completed_at AS completedAt, issues";
 
     // Implements: [REQ-02] [AC-02] [AC-18]
-    @Insert("INSERT INTO import_batch (scope_id, uploaded_by, file_digest, status, revision, file_name, processed_at, created_at, completed_at, issues) "
-            + "VALUES (#{scopeId}, #{uploadedBy}, #{fileDigest}, #{status}, #{revision}, #{fileName}, #{processedAt}, #{createdAt}, "
+    @Insert("INSERT INTO import_batch (scope_id, uploaded_by, file_digest, sheet_index, status, revision, file_name, processed_at, created_at, completed_at, issues) "
+            + "VALUES (#{scopeId}, #{uploadedBy}, #{fileDigest}, #{sheetIndex}, #{status}, #{revision}, #{fileName}, #{processedAt}, #{createdAt}, "
             + "#{completedAt}, #{issues})")
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insertBatch(Batch batch);
@@ -127,6 +127,7 @@ public interface ImportBatchMapper {
         public long scopeId;
         public long uploadedBy;
         public byte[] fileDigest;
+        public int sheetIndex;
         public String fileName;
         public LocalDateTime processedAt;
         public String status;

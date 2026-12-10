@@ -8,6 +8,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.util.StreamUtils;
 
 import java.io.ByteArrayInputStream;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import java.io.ByteArrayOutputStream;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Row;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -97,6 +101,42 @@ class ImportColumnParserTest {
             assertThat(rows.get(4).getFields()).isEqualTo(Collections.singletonMap("provenance",
                     expected.get(0).required("fields").required("provenance").textValue()));
         }
+    }
+
+    @ParameterizedTest(name = "AC-27/29 {0} 自动映射正文列，任职要求排除联系方式并保留空行的原表位置")
+    @ValueSource(strings = {"csv", "xlsx"})
+    void readsJobTextUsingPrefilledAliases(String format) throws IOException {
+        String[][] cells = {
+                {"岗位名称", "岗位职责", "任职要求"},
+                {"值班员", "巡查设备", "掌握设备检修；上班地址：测试地点"},
+                {"引导员", "", "联系电话：13800000001"}
+        };
+        Function<List<String>, Map<Integer, String>> select = headers -> {
+            Map<Integer, String> targets = new LinkedHashMap<>();
+            ImportTemplate.prefill(headers).forEach(c -> targets.put(c.sourceIndex, c.targetField));
+            return targets;
+        };
+        List<ImportRow> rows;
+        if ("csv".equals(format)) {
+            StringBuilder csv = new StringBuilder();
+            for (String[] line : cells) csv.append(String.join(",", line)).append('\n');
+            rows = new CsvImportParser().parse(new ByteArrayInputStream(csv.toString().getBytes(StandardCharsets.UTF_8)), 10, select);
+        } else {
+            try (XSSFWorkbook book = new XSSFWorkbook();
+                 ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+                Sheet sheet = book.createSheet();
+                for (int i = 0; i < cells.length; i++) {
+                    Row row = sheet.createRow(i);
+                    for (int j = 0; j < cells[i].length; j++) row.createCell(j).setCellValue(cells[i][j]);
+                }
+                book.write(bytes);
+                rows = new ExcelImportParser().parse(new ByteArrayInputStream(bytes.toByteArray()), 10, select);
+            }
+        }
+        assertThat(rows).extracting(ImportRow::getRowNumber).containsExactly(2, 3);
+        assertThat(rows.get(0).getFields()).containsEntry("descriptionExcerpt", "巡查设备")
+                .containsEntry("skillRequirements", "掌握设备检修；");
+        assertThat(rows.get(1).getFields()).containsOnlyKeys("jobTitle");
     }
 
     private JsonNode columns(String file) {

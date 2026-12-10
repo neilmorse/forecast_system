@@ -66,7 +66,6 @@ class ImportFixturesTest {
             List<String> row = rows.get(index);
             List<String> headers = rows.get(0);
             String rowNumber = Integer.toString(index + 1);
-            assertThat(row.get(headers.indexOf("岗位名称"))).as("第 %s 行岗位名称", rowNumber).isNotBlank();
             if (row.get(headers.indexOf("企业名称")).isEmpty()) {
                 actual.add(Arrays.asList(rowNumber, "企业名称"));
             }
@@ -75,8 +74,8 @@ class ImportFixturesTest {
                 actual.add(Arrays.asList(rowNumber, "招聘人数"));
                 assertThat(headcount).isEqualTo("1.5");
             }
-            if (row.get(headers.indexOf("原始链接")).isEmpty() && row.get(headers.indexOf("出处")).isEmpty()) {
-                actual.add(Arrays.asList(rowNumber, "原始链接", "出处"));
+            if (row.get(headers.indexOf("岗位名称")).isEmpty()) {
+                actual.add(Arrays.asList(rowNumber, "岗位名称"));
             }
         }
         List<List<String>> expectedErrors = new ArrayList<>();
