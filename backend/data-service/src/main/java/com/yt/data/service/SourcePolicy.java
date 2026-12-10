@@ -27,6 +27,7 @@ import java.util.stream.Collectors;
 @Service
 public class SourcePolicy {
     private static final TypeReference<Map<String, String>> ROW_FIELDS = new TypeReference<Map<String, String>>() { };
+    static final String FILE_CHANNEL = "文件导入（原始来源未提供）";
     private static final String DESCRIPTION_EXCERPT = "descriptionExcerpt";
     private static final String SOURCE_CHANNEL = "sourceChannel";
     private static final Pattern CONTACT_LINE = Pattern.compile("(?:^|\\R)\\h*联系：");
@@ -81,7 +82,7 @@ public class SourcePolicy {
         }
         retained.remove(DESCRIPTION_EXCERPT);
         if (allowed.contains(DESCRIPTION_EXCERPT) && jobDescription != null) {
-            String excerpt = approvedSkillExcerpt(jobDescription);
+            String excerpt = FILE_CHANNEL.equals(sourceChannel) ? fileDescription(jobDescription) : approvedSkillExcerpt(jobDescription);
             if (!excerpt.isEmpty()) {
                 retained.put(DESCRIPTION_EXCERPT, excerpt);
             }
@@ -93,6 +94,15 @@ public class SourcePolicy {
     public Map<String, String> display(long scopeId, String sourceChannel, Map<String, String> retainedFields) {
         SourceUse sourceUse = requireSourceUse(scopeId, sourceChannel);
         return project(retainedFields, displayFields(sourceUse.getSourceId(), sourceUse.getDisplayFields()));
+    }
+
+    SourceUse fileImportPolicy(long scope) {
+        return mapper.findSourceUse(scope, FILE_CHANNEL).orElseGet(() -> {
+            String fields = json.valueToTree(new java.util.TreeSet<>(FIELD_CODES)).toString();
+            if (mapper.createFilePolicy(scope, FILE_CHANNEL, fields) != 1)
+                throw new IllegalStateException("文件导入来源策略初始化失败");
+            return requireSourceUse(scope, FILE_CHANNEL);
+        });
     }
 
     SourceUse requireSourceUse(long scopeId, String sourceChannel) {
@@ -227,6 +237,24 @@ public class SourcePolicy {
     }
 
     // Implements: [INV-01] [AC-24]. The synthetic format places contact information on a separate labeled line.
+    private static final java.util.regex.Pattern CONTACT_DETAILS = java.util.regex.Pattern.compile(
+            "(?i)[\\w.+%-]+@[\\w.-]+\\.[a-z]{2,}|(?<!\\d)(?:\\+?86[- ]?)?1[3-9]\\d{9}(?!\\d)|(?<!\\d)0\\d{2,3}[- ]?\\d{7,8}(?!\\d)");
+    private static final Pattern WORK_ADDRESS = Pattern.compile("(?:上班|工作|办公)地址\\h*[:：]");
+    private static final Pattern BUSINESS_WECHAT = Pattern.compile(
+            "(?:^|负责|开展|熟悉|掌握|包括|[、及和])微信(?:平台营销|营销策划|公众号运营|小程序开发)(?!\\h*(?:[:：]|账号|二维码))"
+                    + "|[、，]微信(?=(?:[、，][\\p{IsHan}]{1,8})?等新媒体)");
+    private static final Pattern FILE_CONTACT = Pattern.compile("联系人|联系电话|联系方式|联系[：:]|微信|邮箱|投递地址");
+
+    public static String fileDescription(String description) {
+        if (com.yt.data.parse.ImportRow.isBlank(description)) return "";
+        return Arrays.stream(description.split("\\R"))
+                // Mask recognised business phrases only for detection; retain the original wording as evidence.
+                .filter(line -> !FILE_CONTACT.matcher(BUSINESS_WECHAT.matcher(line).replaceAll(" ")).find())
+                .map(line -> WORK_ADDRESS.split(line, 2)[0])
+                .map(line -> CONTACT_DETAILS.matcher(line).replaceAll(" ").trim())
+                .filter(line -> !line.isEmpty()).collect(Collectors.joining("\n"));
+    }
+
     private static String approvedSkillExcerpt(String jobDescription) {
         return Arrays.stream(jobDescription.split("\\R"))
                 .filter(line -> line.startsWith(SKILL_LINE_PREFIX))

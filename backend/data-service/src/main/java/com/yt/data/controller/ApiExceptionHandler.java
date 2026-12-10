@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
+import static com.yt.data.service.ModelAnalysisService.NO_MODEL_INPUT;
 import static com.yt.data.service.ImportQueryService.MAX_PAGE_SIZE;
 import static com.yt.data.service.ImportSubmitService.BATCH_REVISION_CONFLICT;
 import static com.yt.data.service.ImportSubmitService.PREVIEW_STALE;
@@ -99,6 +100,10 @@ public class ApiExceptionHandler {
     ResponseEntity<ErrorResponse> responseStatus(ResponseStatusException failure) {
         HttpStatus status = failure.getStatus();
         String code = failure.getReason();
+        if (status == HttpStatus.FORBIDDEN && NO_MODEL_INPUT.equals(code)) {
+            return ResponseEntity.status(status).body(new ErrorResponse(status.name(),
+                    "没有获准用于技能分析的岗位文本，请核对正文映射和来源的模型使用权限。", requestId(), null, Collections.emptyList()));
+        }
         if (status == HttpStatus.CONFLICT && (BATCH_REVISION_CONFLICT.equals(code)
                 || PREVIEW_REQUIRED.equals(code) || FILE_MISMATCH.equals(code))) {
             return conflict(code, null);

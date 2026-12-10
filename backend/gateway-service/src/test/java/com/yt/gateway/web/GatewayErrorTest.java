@@ -100,6 +100,9 @@ class GatewayErrorTest {
                                 .header(HttpHeaders.CONTENT_TYPE, "application/json")
                                 .sendString(Mono.just(ERROR_JSON)).then();
                     }
+                    if (uri.endsWith("=slow-analysis")) {
+                        return Mono.delay(Duration.ofSeconds(31)).then(response.status(200).send().then());
+                    }
                     if (uri.endsWith("=timeout")) {
                         return Mono.delay(Duration.ofSeconds(3)).then(response.status(200).send().then());
                     }
@@ -216,6 +219,15 @@ class GatewayErrorTest {
         assertThat(new String(second.getResponseBody(), StandardCharsets.UTF_8)).isEqualTo("{\"ok\":true}");
         assertThat(FORWARDED_IDS).containsExactly(requestId(first), requestId(second));
         assertThat(requestId(first)).isNotEqualTo(requestId(second));
+    }
+
+    @Test @DisplayName("AC-40 入库后发起分析，超过 30 秒的任务仍能返回结果")
+    void allowsSlowBatchAnalysis() {
+        gateway.mutate().responseTimeout(Duration.ofSeconds(45)).build().post()
+                .uri("/api/scopes/101/analysis-tasks?scenario=slow-analysis")
+                .headers(headers -> headers.setBearerAuth(TOKEN)).contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{}").exchange().expectStatus().isOk();
+        assertThat(FORWARDED_IDS).hasSize(1);
     }
 
     private WebTestClient.ResponseSpec send(String scenario) {

@@ -16,7 +16,8 @@ public class IndustryAnalysisController {
     @GetMapping("/api/scopes/{scopeId}/{view:industry-analysis|teaching-analysis}")
     public IndustryAnalysisService.Result query(@AuthenticationPrincipal Jwt jwt, @PathVariable long scopeId, @PathVariable String view,
             @RequestParam(required=false) String month, @RequestParam(required=false) String region,
-            @RequestParam(required=false) String jobFamily, @RequestParam int page, @RequestParam int size) {
-        return analysis.query(jwt, ImportWriteController.requirePositive(scopeId), month, region, jobFamily, page, size, "teaching-analysis".equals(view));
+            @RequestParam(required=false) String jobFamily, @RequestParam(required=false) String city,
+            @RequestParam(required=false) String industry, @RequestParam int page, @RequestParam int size) {
+        return analysis.query(jwt, ImportWriteController.requirePositive(scopeId), month, region, jobFamily, page, size, "teaching-analysis".equals(view),city,industry);
     }
 }

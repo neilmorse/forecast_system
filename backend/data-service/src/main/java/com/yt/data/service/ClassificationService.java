@@ -36,6 +36,10 @@ public class ClassificationService {
             return r;
         },scope,id);
         for (PublicationMapper.Classification label : labels.classifications(scope,Collections.singletonList(id))) {
+            if (("AI_REQUIRED".equals(label.kind) || "AI_ABSENT".equals(label.kind)) && evidence.fields.get(label.label) != null) {
+                review.collaboration=label.kind;
+                review.collaborationField=label.label;
+            }
             if ("JOB_FAMILY".equals(label.kind) && evidence.fields.get("jobTitle") != null) review.jobFamily=label.label;
             if ("SKILL".equals(label.kind) && evidence.fields.get("skillRequirements") != null) review.skills.add(label.label);
         }
@@ -49,11 +53,24 @@ public class ClassificationService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         if ((!change.skills.isEmpty() && evidence.fields.get("skillRequirements")==null) ||
                 (change.jobFamily != null && evidence.fields.get("jobTitle")==null)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if (change.collaboration!=null && !"UNVERIFIED".equals(change.collaboration)) {
+            if (!Arrays.asList("AI_REQUIRED","AI_ABSENT").contains(change.collaboration)
+                    || !Arrays.asList("descriptionExcerpt","skillRequirements","toolRequirements","engineeringCapabilities").contains(change.collaborationField))
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            if (evidence.fields.getOrDefault(change.collaborationField,"").trim().isEmpty())
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN,"协作判定缺少获准岗位依据");
+        }
         int changed = jdbc.update("UPDATE recruitment_publication SET classification_version=classification_version+1 "
                 + "WHERE scope_id=? AND id=? AND CAST(record_version AS CHAR)=? AND CAST(classification_version AS CHAR)=?",
                 scope,id,change.publicationVersion,change.version);
         if (changed!=1) throw new ResponseStatusException(HttpStatus.CONFLICT);
-        jdbc.update("DELETE FROM publication_classification WHERE scope_id=? AND publication_id=? AND record_version=?",scope,id,change.publicationVersion);
+        jdbc.update("DELETE FROM publication_classification WHERE scope_id=? AND publication_id=? AND record_version=? AND kind IN ('JOB_FAMILY','SKILL')",scope,id,change.publicationVersion);
+        if (change.collaboration!=null) {
+            jdbc.update("DELETE FROM publication_classification WHERE scope_id=? AND publication_id=? AND record_version=? AND kind IN ('AI_REQUIRED','AI_ABSENT')",
+                    scope,id,change.publicationVersion);
+            if (!"UNVERIFIED".equals(change.collaboration))
+                insert(scope,id,change.publicationVersion,change.collaboration,change.collaborationField,jwt.getSubject());
+        }
         if (change.jobFamily!=null) insert(scope,id,change.publicationVersion,"JOB_FAMILY",change.jobFamily,jwt.getSubject());
         for (String skill : change.skills) insert(scope,id,change.publicationVersion,"SKILL",skill,jwt.getSubject());
         jdbc.update("INSERT INTO business_audit(scope_id,actor_id,action,entity_id,version,occurred_at,detail) VALUES (?,?,'CLASSIFICATION',?,?,UTC_TIMESTAMP(6),?)",
@@ -68,7 +85,7 @@ public class ClassificationService {
     private boolean valid(String label) { return label!=null && !label.trim().isEmpty() && label.length()<=191; }
 
     public static final class Review {
-        public String version,publicationVersion,jobFamily;
+        public String version,publicationVersion,jobFamily,collaboration,collaborationField;
         public Set<String> skills = new TreeSet<>();
     }
 }

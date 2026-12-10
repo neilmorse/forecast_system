@@ -15,6 +15,9 @@ import java.util.Optional;
 
 @Mapper
 public interface PublicationMapper {
+    @Select("SELECT d.label,a.term FROM skill_dictionary_alias a JOIN skill_dictionary d ON d.id=a.tag_id AND d.scope_id=a.scope_id WHERE a.scope_id=#{scopeId}")
+    List<Map<String,String>> dictionaryTerms(@Param("scopeId") long scopeId);
+
     String PUBLICATION_COLUMNS = "id, scope_id AS scopeId, company_name AS companyName, job_title AS jobTitle, "
             + "published_on AS publishedOn, headcount, region, work_city AS workCity, industry_category AS industryCategory, education, experience, salary, "
             + "description_excerpt AS descriptionExcerpt, skill_requirements AS skillRequirements, "
@@ -70,14 +73,24 @@ public interface PublicationMapper {
 
     String PAGE_IDS = "<foreach collection='ids' item='id' open='(' separator=',' close=')'>#{id}</foreach>";
 
-    @Select("<script>SELECT c.publication_id AS publicationId,c.kind,c.label FROM publication_classification c "
+    @Select("<script>SELECT e.id FROM publication_source e "
+            + "JOIN import_batch b ON b.scope_id=e.scope_id AND b.id=e.batch_id "
+            + "JOIN acceptance_import_file sample ON sample.file_digest=b.file_digest "
+            + "WHERE e.scope_id=#{scopeId} AND e.publication_id IN " + PAGE_IDS + "</script>")
+    java.util.Set<Long> findAcceptanceEvidenceIds(@Param("scopeId") long scopeId, @Param("ids") List<Long> ids);
+
+    @Select("<script>SELECT labels.publicationId,labels.kind,COALESCE(d.label,labels.label) label,labels.fieldCode FROM (SELECT c.publication_id AS publicationId,c.kind,c.label,NULL AS fieldCode FROM publication_classification c "
             + "JOIN recruitment_publication p ON p.scope_id=c.scope_id AND p.id=c.publication_id AND p.record_version=c.record_version "
-            + "WHERE c.scope_id=#{scopeId} AND c.publication_id IN " + PAGE_IDS + " ORDER BY c.label</script>")
+            + "WHERE c.scope_id=#{scopeId} AND c.publication_id IN " + PAGE_IDS
+            + " UNION ALL SELECT c.publication_id,'EXTRACTED_SKILL',c.canonical_label,c.field_code FROM skill_candidate c JOIN recruitment_publication p "
+            + "ON p.scope_id=c.scope_id AND p.id=c.publication_id AND p.record_version=c.record_version WHERE c.scope_id=#{scopeId} "
+            + "AND c.canonical_label IS NOT NULL AND c.publication_id IN "+PAGE_IDS+") labels LEFT JOIN skill_dictionary_alias a ON a.scope_id=#{scopeId} AND a.term=labels.label AND labels.kind IN ('SKILL','EXTRACTED_SKILL') LEFT JOIN skill_dictionary d ON d.id=a.tag_id ORDER BY label</script>")
     List<Classification> classifications(@Param("scopeId") long scopeId, @Param("ids") List<Long> ids);
 
     final class Classification {
         public long publicationId;
         public String kind;
+        public String fieldCode;
         public String label;
     }
 

@@ -85,6 +85,8 @@ class PublicRoutesTest {
     private enum ImportRoute {
         DOWNLOAD_TEMPLATE(HttpMethod.GET, TEMPLATE + "?format=csv", null, ""),
         READ_MAPPING(HttpMethod.GET, MAPPING, null, ""),
+        READ_HEADERS(HttpMethod.POST, MAPPING, MediaType.MULTIPART_FORM_DATA, "original"),
+        MATCH_TAGS(HttpMethod.POST, BATCHES + "/42/skill-tags", MediaType.MULTIPART_FORM_DATA, "original"),
         SAVE_MAPPING(HttpMethod.PUT, MAPPING, MediaType.APPLICATION_JSON,
                 "{\"revision\":\"1\",\"columns\":[{\"sourceIndex\":1,\"targetField\":\"region\"}]}"),
         GENERATE_PREVIEW(HttpMethod.POST, PREVIEW, MediaType.parseMediaType("multipart/form-data;boundary=b"),
@@ -285,7 +287,7 @@ class PublicRoutesTest {
     // Implements: [REQ-01] [REQ-02] [AC-25] [AC-27], plan §3 internal routes and unlisted methods have no upstream mapping.
     @ParameterizedTest(name = "AC-25 非白名单 {0} {1} 不会到达任一下游")
     @CsvSource({"POST,/internal/authorizations/check", "POST,/api/internal/authorizations/check",
-            "POST," + TEMPLATE, "POST," + MAPPING, "DELETE," + MAPPING, "GET," + PREVIEW, "PUT," + PREVIEW,
+            "POST," + TEMPLATE, "GET," + BATCHES + "/42/skill-tags", "DELETE," + MAPPING, "GET," + PREVIEW, "PUT," + PREVIEW,
             "PUT,/api/session", "DELETE,/api/scopes/101/import-batches/42", "GET,/api/scopes/101/import-batches/42/submit",
             "GET,/api/scopes/other/import-batches", "GET,/api/scopes/101/recruitment-publications/42/rows"})
     void doesNotRouteInternalOrUnlistedRequests(String method, String uri) throws Exception {

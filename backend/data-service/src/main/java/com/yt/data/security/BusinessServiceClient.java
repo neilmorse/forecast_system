@@ -32,7 +32,11 @@ public class BusinessServiceClient {
                     c.setInstanceFollowRedirects(false);
                 }
             };
-            factory.setConnectTimeout(4000); factory.setReadTimeout(55000);
+            factory.setConnectTimeout(4000);
+            int readTimeout = 55000;
+            if (service.equals("ai-service") && method == HttpMethod.POST)
+                readTimeout = path.endsWith("/course-proposal") ? 100000 : 200000;
+            factory.setReadTimeout(readTimeout);
             HttpHeaders headers=new HttpHeaders(); headers.setContentType(MediaType.APPLICATION_JSON);
             return new RestTemplate(factory).exchange("https://"+service+":8443"+path,method,new HttpEntity<>(body,headers),JsonNode.class).getBody();
         } catch(HttpStatusCodeException error) {

@@ -47,17 +47,27 @@ public class CourseWorkflowController {
         return sources.teachingPolicies(scope).stream().collect(Collectors.toMap(policy->policy.sourceId,policy->policy));
     }
 
-    @GetMapping("/{operation:suggestions|course-drafts|courses|course-audit}")
+    private boolean accessible(JsonNode record,String operation,long scope,Map<Long,SourcePolicyMapper.DisplayPolicy> allowed) {
+        if (operation.equals("course-drafts") && record.path("suggestionId").isNull() && record.path("publicationId").isNull()) return true;
+        return visible(scope,record.path("publicationId").asLong(),allowed);
+    }
+
+    @GetMapping("/{operation:suggestions|course-drafts|courses}")
     public JsonNode read(@AuthenticationPrincipal Jwt jwt,@PathVariable long scope,@PathVariable String operation) {
-        boolean lead;
-        if(operation.equals("course-audit")) { auth.check(jwt,Long.toString(scope),READ_AUDIT); lead=false; }
-        else lead=lead(jwt,scope);
+        boolean lead=lead(jwt,scope);
         JsonNode records=call(jwt,scope,operation,lead,HttpMethod.GET,null);
-        if(operation.equals("courses") || operation.equals("course-audit")) return records;
+        if(operation.equals("courses")) return records;
         Map<Long,SourcePolicyMapper.DisplayPolicy> allowed=sources(scope);
         ArrayNode result=json.createArrayNode();
-        for(JsonNode record:records) if(visible(scope,record.path("publicationId").asLong(),allowed)) result.add(record);
+        for(JsonNode record:records) if(accessible(record,operation,scope,allowed)) result.add(record);
         return result;
+    }
+
+    @GetMapping("/course-audit")
+    public JsonNode audit(@AuthenticationPrincipal Jwt jwt,@PathVariable long scope,
+                          @RequestParam(defaultValue="9223372036854775807") long beforeId) {
+        auth.check(jwt,Long.toString(scope),READ_AUDIT);
+        return client.exchange("curriculum-service","/internal/scopes/"+scope+"/course-audit?beforeId="+beforeId,HttpMethod.GET,null);
     }
 
     @PostMapping("/suggestions")
@@ -74,7 +84,7 @@ public class CourseWorkflowController {
         auth.check(jwt,Long.toString(scope),review?LEAD_REVIEW:TEACHER_EDIT);
         JsonNode records=call(jwt,scope,operation,review,HttpMethod.GET,null);
         for(JsonNode record:records) {
-            if(id==record.path("id").asLong() && visible(scope,record.path("publicationId").asLong(),sources(scope)))
+            if(id==record.path("id").asLong() && accessible(record,operation,scope,sources(scope)))
                 return call(jwt,scope,operation+"/"+id,review,HttpMethod.PUT,body);
         }
         throw new ResponseStatusException(HttpStatus.NOT_FOUND);

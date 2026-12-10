@@ -57,10 +57,10 @@ public class PublicationQueryService {
             return new Page<>(Collections.emptyList(), page, size, total);
         }
         List<Long> ids = publications.findVisibleIds(scopeId, offset, size);
-        return new Page<>(projectPage(scopeId, ids, allowed, true), page, size, total);
+        return new Page<>(projectPage(scopeId, ids, allowed, true, Collections.emptySet()), page, size, total);
     }
 
-    List<PublicationProjection> projectPage(long scopeId, List<Long> ids, Map<Long, DisplayPolicy> allowed, boolean requireVisible) {
+    List<PublicationProjection> projectPage(long scopeId, List<Long> ids, Map<Long, DisplayPolicy> allowed, boolean requireVisible, Set<Long> excludedEvidence) {
         Map<Long, List<Evidence>> evidence = publications.findPageEvidence(scopeId, ids).stream()
                 .collect(Collectors.groupingBy(item -> item.publicationId));
         Map<Long, List<FieldSource>> sources = publications.findPageFieldSources(scopeId, ids).stream()
@@ -68,7 +68,7 @@ public class PublicationQueryService {
         List<PublicationProjection> items = new ArrayList<>();
         for (Publication publication : publications.findPagePublications(scopeId, ids)) {
             Optional<PublicationProjection> projected = project(publication, allowed, evidence.getOrDefault(publication.id, Collections.emptyList()),
-                    sources.getOrDefault(publication.id, Collections.emptyList()));
+                    sources.getOrDefault(publication.id, Collections.emptyList()), excludedEvidence);
             if (requireVisible && !projected.isPresent()) throw new IllegalStateException("分页可见性与招聘发布投影不一致");
             projected.ifPresent(items::add);
         }
@@ -89,23 +89,31 @@ public class PublicationQueryService {
                 .collect(Collectors.toMap(policy -> policy.sourceId, Function.identity()));
     }
 
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Optional<PublicationProjection> modelEvidence(long scopeId, long publicationId) {
+        Map<Long, DisplayPolicy> allowed = policies.modelPolicies(scopeId).stream()
+                .collect(Collectors.toMap(policy -> policy.sourceId, Function.identity()));
+        return publications.findPublication(scopeId, publicationId).flatMap(row -> project(row, allowed));
+    }
+
     public boolean isVisible(long scopeId, long publicationId, Map<Long, DisplayPolicy> policies) {
         return publications.findPublication(scopeId, publicationId).flatMap(publication -> project(publication, policies)).isPresent();
     }
 
     Optional<PublicationProjection> project(Publication publication, Map<Long, DisplayPolicy> policies) {
         return project(publication, policies, publications.findEffectiveEvidence(publication.scopeId, publication.id),
-                publications.findFieldSources(publication.scopeId, publication.id));
+                publications.findFieldSources(publication.scopeId, publication.id), Collections.emptySet());
     }
 
     private Optional<PublicationProjection> project(Publication publication, Map<Long, DisplayPolicy> policies,
-                                                    List<Evidence> evidence, List<FieldSource> fieldSources) {
+                                                    List<Evidence> evidence, List<FieldSource> fieldSources, Set<Long> excludedEvidence) {
         if (evidence.isEmpty()) {
             return Optional.empty();
         }
         List<Map<String, String>> sources = new ArrayList<>();
         Map<Long, Set<String>> fieldsByEvidence = new LinkedHashMap<>();
         for (Evidence item : evidence) {
+            if (excludedEvidence.contains(item.id)) continue;
             DisplayPolicy policy = policies.get(item.sourceId);
             if (policy == null) {
                 continue;
@@ -129,7 +137,7 @@ public class PublicationQueryService {
             }
         });
         return fields.isEmpty() && sources.isEmpty() ? Optional.empty()
-                : Optional.of(new PublicationProjection(publication.id, fields, sources));
+                : Optional.of(new PublicationProjection(publication.id, publication.recordVersion, fields, sources));
     }
 
     static Map<String, String> publicationFields(Publication p) {
@@ -154,7 +162,7 @@ public class PublicationQueryService {
     private static Map<String, String> projectEvidence(Evidence evidence, String channel, Set<String> allowed) {
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("sourceChannel", channel);
-        fields.put("obtainedAt", evidence.obtainedAt.toInstant(ZoneOffset.UTC).toString());
+        if (evidence.obtainedAt != null) fields.put("obtainedAt", evidence.obtainedAt.toInstant(ZoneOffset.UTC).toString());
         fields.put("sourcePublicationNumber", evidence.sourcePublicationNumber);
         fields.put("originalUrl", evidence.originalUrl);
         fields.put("provenance", evidence.provenance);
@@ -163,12 +171,14 @@ public class PublicationQueryService {
 
     public static final class PublicationProjection {
         public final long id;
+        final long version;
         public final Map<String, String> fields;
         public final List<Map<String, String>> sources;
 
-        private PublicationProjection(long id, Map<String, String> fields,
+        private PublicationProjection(long id, long version, Map<String, String> fields,
                                       List<Map<String, String>> sources) {
             this.id = id;
+            this.version = version;
             this.fields = fields;
             this.sources = sources;
         }

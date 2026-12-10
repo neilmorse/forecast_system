@@ -48,6 +48,17 @@ class SourcePolicyTest {
     private final SourcePolicyMapper mapper = mock(SourcePolicyMapper.class);
     private final SourcePolicy policy = new SourcePolicy(mapper, new ObjectMapper());
 
+    @Test
+    @DisplayName("AC-24 文件岗位描述保留新媒体技能原文，排除联系信息和末尾上班地址")
+    void retainsBusinessUsesOfWechatInFileEvidence() {
+        String duties = "负责微博、微信、论坛等新媒体的维护；负责微信营销策划和微信平台营销，熟悉微博、微信等新媒体。";
+        String raw = duties + "上班地址：合成地址一号\n微信：sample_contact\n联系微信营销策划：sample_contact"
+                + "\n负责微信营销策划，微信号 sample_contact\n微信营销策划：sample_contact\n邮箱：sample@example.test";
+        SourceUse grant = new SourceUse(205L, true, RETAIN_FIELDS, DISPLAY_FIELDS);
+        assertThat(policy.retain(grant, SourcePolicy.FILE_CHANNEL, structuredFields(), raw))
+                .containsEntry("descriptionExcerpt", duties);
+    }
+
     // Implements: [REQ-02] [INV-01] [AC-24]
     @Test
     @DisplayName("AC-24 可核对获准技能、来源标识、出处和脱敏片段，留存与展示分别裁剪")

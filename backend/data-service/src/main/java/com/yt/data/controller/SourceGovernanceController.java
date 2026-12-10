@@ -2,6 +2,8 @@ package com.yt.data.controller;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.yt.data.service.SourceGovernance;
+import com.yt.data.service.SkillCandidates;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.yt.data.service.ClassificationService;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -15,9 +17,10 @@ public class SourceGovernanceController {
     private final SourceGovernance governance;
     private final ClassificationService classifications;
 
-    public SourceGovernanceController(SourceGovernance governance, ClassificationService classifications) {
+    private final SkillCandidates candidates;
+    public SourceGovernanceController(SourceGovernance governance, ClassificationService classifications,SkillCandidates candidates) {
         this.governance=governance;
-        this.classifications=classifications;
+        this.classifications=classifications; this.candidates=candidates;
     }
 
     @GetMapping("/recruitment-publications/{id}/classification")
@@ -30,6 +33,15 @@ public class SourceGovernanceController {
         return classifications.save(jwt,scope,id,review);
     }
 
+    @GetMapping("/skill-candidates")
+    public List<Map<String,Object>> candidates(@AuthenticationPrincipal Jwt jwt,@PathVariable long scope) {
+        return candidates.pending(jwt,scope);
+    }
+    @PutMapping("/skill-candidates")
+    @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    public void confirm(@AuthenticationPrincipal Jwt jwt,@PathVariable long scope,@RequestBody JsonNode input) {
+        candidates.confirm(jwt,scope,input);
+    }
     @GetMapping("/source-policies")
     public List<Map<String,Object>> policies(@AuthenticationPrincipal Jwt jwt,@PathVariable long scope) {
         return governance.list(jwt,scope);

@@ -401,7 +401,7 @@ class AuthorizationClientTest {
                 beans.removeBeanDefinition("publicationQueryService");
                 beans.removeBeanDefinition("industryAnalysisService");
                 beans.removeBeanDefinition("industryAnalysisController");
-                for (String bean : Arrays.asList("sourceGovernanceController","sourceGovernance","classificationService","modelAnalysisService","modelAnalysisController","courseWorkflowController","campusReports","campusReportController")) {
+                for (String bean : Arrays.asList("scheduledSourceController","scheduledSources","courseEvidenceController","teachingEvidence","skillCandidates","sourceGovernanceController","sourceGovernance","classificationService","modelAnalysisService","modelAnalysisController","courseWorkflowController","campusReports","campusReportController")) {
                     beans.removeBeanDefinition(bean);
                 }
                 beans.removeBeanDefinition("reviewPreview");
