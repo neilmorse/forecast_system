@@ -150,7 +150,7 @@ erDiagram
 | TABLE-13 | `publication_identifier` | `scope_id, kind, identifier_digest` | 归纳（REQ-02、INV-03） |
 | TABLE-14 | `publication_field_source` | `scope_id, publication_id, field_code` | 归纳（REQ-02、INV-01） |
 | TABLE-15 | `import_field_change` | `scope_id, batch_id, row_number, field_code` | REQ-02 |
-| TABLE-16 | `successful_import` | `scope_id, file_digest` | 归纳（REQ-02、INV-07、技术方案） |
+| TABLE-16 | `successful_import` | `scope_id, file_digest, sheet_index` | 归纳（REQ-02、INV-07、技术方案） |
 | TABLE-17 | `import_column_mapping` | `scope_id, batch_id, source_index` | REQ-02、AC-27/28/30 |
 
 #### 范围、来源与正式发布
@@ -204,7 +204,7 @@ erDiagram
 | FIELD-11-02 | `import_row.batch_id` | ID | PK，参与批次 FK | 所属批次 | REQ-02 |
 | FIELD-11-03 | `import_row.row_number` | `INT UNSIGNED` | PK，至少为 2 | 文件逻辑行号 | REQ-02、AC-18 |
 | FIELD-11-04 | `import_row.source_id` | ID | 选填，参与来源用途 FK | 已识别并获准的来源 | REQ-02、INV-01 |
-| FIELD-11-05 | `import_row.obtained_at` | UTC | 选填，有效行必填 | 取得时间 | REQ-02、AC-02 |
+| FIELD-11-05 | `import_row.obtained_at` | UTC | 选填 | 取得时间 | REQ-02、AC-02 |
 | FIELD-11-06 | `import_row.source_publication_number` | `LONGTEXT` | 选填 | 获准的来源发布编号 | REQ-02 |
 | FIELD-11-07 | `import_row.original_url` | `LONGTEXT` | 选填 | 获准的原始发布链接 | REQ-02 |
 | FIELD-11-08 | `import_row.provenance` | `LONGTEXT` | 选填 | 获准的出处说明 | REQ-02、AC-02/20/24 |
@@ -221,10 +221,10 @@ erDiagram
 | FIELD-12-04 | `publication_source.source_id` | ID | 必填，参与来源用途 FK | 取得此证据的渠道 | REQ-02 |
 | FIELD-12-05 | `publication_source.batch_id` | ID | 必填，参与导入行 FK | 证据来自的批次 | REQ-02 |
 | FIELD-12-06 | `publication_source.row_number` | `INT UNSIGNED` | 必填，参与导入行 FK | 证据来自的逻辑行号 | REQ-02 |
-| FIELD-12-07 | `publication_source.obtained_at` | UTC | 必填 | 记录取得时间 | REQ-02、AC-02 |
+| FIELD-12-07 | `publication_source.obtained_at` | UTC | 选填 | 来源声明的取得时间，未提供时为空 | REQ-02、AC-02 |
 | FIELD-12-08 | `publication_source.source_publication_number` | `LONGTEXT` | 选填 | 获准的来源发布编号 | REQ-02 |
-| FIELD-12-09 | `publication_source.original_url` | `LONGTEXT` | 选填，与出处至少一项 | 获准的原始发布链接 | REQ-02 |
-| FIELD-12-10 | `publication_source.provenance` | `LONGTEXT` | 选填，与链接至少一项 | 获准的出处说明 | REQ-02、AC-02/20/24 |
+| FIELD-12-09 | `publication_source.original_url` | `LONGTEXT` | 选填 | 获准的原始发布链接 | REQ-02 |
+| FIELD-12-10 | `publication_source.provenance` | `LONGTEXT` | 选填 | 获准的出处说明 | REQ-02、AC-02/20/24 |
 | FIELD-13-01 | `publication_identifier.scope_id` | ID | PK，参与证据 FK | 标识的唯一性范围 | REQ-02、INV-03 |
 | FIELD-13-02 | `publication_identifier.kind` | `VARCHAR(16)` 精确文本 | PK，枚举检查 | 来源发布编号或原始链接 | REQ-02 |
 | FIELD-13-03 | `publication_identifier.identifier_digest` | `BINARY(32)` | PK | 按标识类别计算的规范值摘要 | 归纳（REQ-02、INV-03） |
@@ -247,6 +247,7 @@ erDiagram
 | FIELD-16-01 | `successful_import.scope_id` | ID | PK，参与批次 FK | 文件幂等的授权范围 | REQ-02、AC-19 |
 | FIELD-16-02 | `successful_import.file_digest` | `BINARY(32)` | PK，参与批次 FK | 成功文件的原始字节摘要 | 归纳（REQ-02、AC-19） |
 | FIELD-16-03 | `successful_import.batch_id` | ID | 必填，参与批次 FK，范围内唯一 | 已生效的原批次 ID | REQ-02、AC-19 |
+| FIELD-16-04 | `successful_import.sheet_index` | INT UNSIGNED | PK，默认 0 | 取自原批次 `import_batch.sheet_index`；多工作表按零基索引区分 | AC-38 |
 | FIELD-17-01 | `import_column_mapping.scope_id` | ID | PK，参与批次 FK | 所属授权范围 | REQ-01/02 |
 | FIELD-17-02 | `import_column_mapping.batch_id` | ID | PK，参与批次 FK | 文件所属批次 | REQ-02 |
 | FIELD-17-03 | `import_column_mapping.source_index` | `INT UNSIGNED` | PK，至少为 1 | 原文件内的列位置 | REQ-02、AC-27 |
@@ -298,7 +299,7 @@ erDiagram
 | CONSTRAINT-01 | 各表主键 | 按 LDM 主键唯一标识记录，复合键字段均必填。可靠标识键和成功文件键以授权范围为首列。 | REQ-01、REQ-02、INV-03/07 |
 | CONSTRAINT-02 | 业务及引用唯一键 | 按 INDEX-02 至 INDEX-04、INDEX-07/08、INDEX-10 至 INDEX-13 执行唯一性。成功文件引用范围、批次、摘要三者一致，正式来源每批次行至多一份。 | REQ-01、REQ-02、AC-19/20 |
 | CONSTRAINT-03 | 单库外键 | 按下表约束父子记录及范围一致性。父键更新和删除采用限制语义。 | REQ-01、REQ-02、INV-01/07 |
-| CONSTRAINT-04 | 正式数值和证据检查 | 企业名称与岗位名称非空白，人数为空或规范的正整数十进制文本。证据的链接与出处至少一项非空白。发布版本和批次修订号至少为 1，导入逻辑行号至少为 2。 | REQ-02、AC-02/18/20/23 |
+| CONSTRAINT-04 | 正式数值和证据检查 | 企业名称与岗位名称非空白，人数为空或规范的正整数十进制文本。来源的取得时间、链接、出处均可为空，文件批次和行号用于追溯。发布版本和批次修订号至少为 1，导入逻辑行号至少为 2。 | REQ-02、AC-02/18/20/23 |
 | CONSTRAINT-05 | 状态和字段检查 | 批次、行决策、标识类别、账号、角色和字段代码符合数据字典。批次状态为终态时结束时间必填，其他状态为空。核验依据、核验人、核验时间全部为空或全部有值，核验依据及拟更新值有值时须非空白。 | REQ-01、REQ-02、AC-21/22 |
 | CONSTRAINT-06 | 来源用途与受控载荷 | 取得许可限 0 或 1。用途配置、行字段、快照、问题等 JSON 按约定容器类型和字段代码校验。内容级白名单、脱敏和来源对齐由写入事务校验。 | REQ-01、REQ-02、INV-01、AC-24/25 |
 
@@ -505,3 +506,7 @@ X 及 B、C、E 的企业精确／模糊匹配分表提供不同源列。下列�
 | AC-30 | 双连接交错修改映射和提交旧修订。旧修订冲突，当前修订待预览时禁止提交。重传错误文件返回摘要冲突。重传正确后分别核对六项相同、仅出处变化的差异，前者保留核验，后者须重新填写依据。 |
 | AC-31 | 从最近任务核对成功与退回批次的获准文件名、ID、处理时间、状态及逐行结果。成功发布立即可查。以迁移前旧批次验收文件名缺失、时间回退和结果可见性。 |
 | INV-07 故障注入 | 在部分正式写入后诱发语句级写入失败及锁等待超时，从另一连接验证正式数据、来源、字段出处、批次生效状态及成功键均未残留。重试成功后只观察到一次生效。 |
+
+### 课程体系与大纲（AC-41）
+
+课程库 V003 在 course_system 记录授权范围、专业、学年、版本及同步修订。effective_course 保存目录属性，通过 system_id 归属体系；历史课程的 system_id 为空。体系内的课程编码与名称各自唯一，历史名称继续按范围唯一。直接建课时分配版本为零的课程标识，创建 suggestion_id 为空的 course_draft，教师认领与审批沿用 AC-36。大纲正文、技能点和课程单元保存在版本对应的 syllabus JSON。批准时按课程 ID 与基线版本原子发布，写入 course_audit。同步快照按教学用途裁剪后返回；技能点的显式标签关联使用标签摘要。
