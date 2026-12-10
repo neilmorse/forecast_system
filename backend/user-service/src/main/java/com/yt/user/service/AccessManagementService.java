@@ -35,15 +35,50 @@ public class AccessManagementService {
     public List<Account> accounts(String token, long scope) {
         Set<String> managed = authorize(sessions.currentSession(token), scope, false);
         List<Long> ids = jdbc.queryForList("SELECT user_id FROM scope_grant WHERE scope_id=? ORDER BY user_id", Long.class, scope);
-        return ids.stream().map(this::read).filter(account -> managed.containsAll(account.scopeIds)).collect(Collectors.toList());
+        Map<String,String> lastLogin = new HashMap<>();
+        jdbc.query("SELECT user_id,DATE_FORMAT(MAX(occurred_at),'%Y-%m-%dT%H:%i:%sZ') FROM login_audit WHERE scope_id=? AND outcome='SUCCESS' GROUP BY user_id",
+                row -> { lastLogin.put(row.getString(1),row.getString(2)); },scope);
+        List<Account> visible = ids.stream().map(this::read).filter(account -> managed.containsAll(account.scopeIds)).collect(Collectors.toList());
+        visible.forEach(account -> account.lastLogin=lastLogin.get(account.id));
+        return visible;
     }
 
     private Account read(long id) {
-        Account account = jdbc.queryForObject("SELECT username,access_version FROM user_account WHERE id=?",
-                (row,n) -> new Account(Long.toString(id), row.getString(1), row.getString(2)), id);
+        Account account = jdbc.queryForObject("SELECT username,access_version,status,display_name,department FROM user_account WHERE id=?",
+                (row,n) -> new Account(Long.toString(id), row.getString(1), row.getString(2), row.getString(3), row.getString(4), row.getString(5)), id);
         account.roles = jdbc.queryForList("SELECT role_code FROM user_role WHERE user_id=? ORDER BY role_code", String.class, id);
         account.scopeIds = jdbc.queryForList("SELECT scope_id FROM scope_grant WHERE user_id=? ORDER BY scope_id", String.class, id);
         return account;
+    }
+
+    public static final class NewAccount {
+        public String username, password, displayName, department;
+        public Set<String> roles;
+    }
+
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public Account create(String token,long scope,NewAccount input) throws JsonProcessingException {
+        SessionService.SessionView actor=sessions.currentSession(token);
+        authorize(actor,scope,false);
+        jdbc.queryForObject("SELECT id FROM user_account WHERE id=? FOR UPDATE",Long.class,actor.getUserId());
+        authorize(sessions.currentSession(token),scope,false);
+        if(input==null || input.username==null || !input.username.matches("[a-zA-Z0-9._@-]{1,191}")
+                || input.password==null || input.password.length()<8 || input.password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>72
+                || input.roles==null || input.roles.isEmpty() || !ROLES.containsAll(input.roles)
+                || (input.displayName!=null && input.displayName.length()>191) || (input.department!=null && input.department.length()>191))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        String hash=org.springframework.security.crypto.factory.PasswordEncoderFactories.createDelegatingPasswordEncoder().encode(input.password);
+        try {
+            jdbc.update("INSERT INTO user_account(username,password_hash,status,display_name,department) VALUES (?,?,'ACTIVE',?,?)",
+                    input.username,hash,input.displayName,input.department);
+        } catch(org.springframework.dao.DuplicateKeyException duplicate) { throw new ResponseStatusException(HttpStatus.CONFLICT,"账号已存在"); }
+        long id=jdbc.queryForObject("SELECT LAST_INSERT_ID()",Long.class);
+        jdbc.update("INSERT INTO scope_grant(user_id,scope_id) VALUES (?,?)",id,scope);
+        for(String role:input.roles) jdbc.update("INSERT INTO user_role(user_id,role_code) VALUES (?,?)",id,role);
+        Account result=read(id);
+        jdbc.update("INSERT INTO access_audit(scope_id,actor_id,target_id,version,occurred_at,previous_grant,effective_grant) VALUES (?,?,?,1,UTC_TIMESTAMP(6),'{}',?)",
+                scope,actor.getUserId(),id,json.writeValueAsString(result));
+        return result;
     }
 
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
@@ -79,7 +114,14 @@ public class AccessManagementService {
         authorize(sessions.currentSession(token), scope, true);
         return jdbc.queryForList("SELECT CAST(id AS CHAR) id,CAST(actor_id AS CHAR) actorId,CAST(target_id AS CHAR) targetId,"
                 + "CAST(version AS CHAR) version,DATE_FORMAT(occurred_at,'%Y-%m-%dT%H:%i:%s.%fZ') occurredAt "
-                + "FROM access_audit WHERE scope_id=? AND id<? ORDER BY id DESC LIMIT 100", scope, beforeId);
+                + "FROM access_audit WHERE scope_id=? AND id<? ORDER BY access_audit.id DESC LIMIT 100", scope, beforeId);
+    }
+
+    public List<Map<String,Object>> loginAudit(String token, long scope, long beforeId) {
+        authorize(sessions.currentSession(token), scope, true);
+        return jdbc.queryForList("SELECT CAST(id AS CHAR) id,CAST(user_id AS CHAR) userId,outcome,"
+                + "DATE_FORMAT(occurred_at,'%Y-%m-%dT%H:%i:%s.%fZ') occurredAt "
+                + "FROM login_audit WHERE scope_id=? AND id<? ORDER BY login_audit.id DESC LIMIT 100",scope,beforeId);
     }
 
     public static final class Change {
@@ -88,9 +130,11 @@ public class AccessManagementService {
         public Set<String> scopeIds;
     }
     public static final class Account {
-        public final String id, username, version;
+        public final String id, username, version, status, displayName, department;
+        public String lastLogin;
         public List<String> roles, scopeIds;
-        Account(String id, String username, String version) {
+        Account(String id, String username, String version, String status, String displayName, String department) {
+            this.status=status; this.displayName=displayName; this.department=department;
             this.id=id;
             this.username=username;
             this.version=version;

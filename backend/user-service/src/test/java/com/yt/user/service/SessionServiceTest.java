@@ -85,13 +85,14 @@ class SessionServiceTest {
 
     // Implements: [REQ-01] [AC-25] credential validation and short-lived signed session token.
     @Test
-    @DisplayName("AC-25 正确凭据签发含签发者、受众、到期时间和令牌 ID 的 JWT")
+    @DisplayName("AC-10/AC-25 已知账号的登录留痕，正确凭据签发含签发者、受众、到期时间和令牌 ID 的 JWT")
     void loginIssuesSignedTokenAndReturnsCurrentAuthorization() throws Exception {
         when(mapper.findAccountByUsername(USERNAME)).thenReturn(Optional.of(account("ACTIVE")));
         when(mapper.findUserAccessBySubject(USER_ID)).thenReturn(Optional.of(access("ACTIVE", "DATA_ANALYST", 101L, false)));
 
         SessionService sessions = serviceAt(ISSUED_AT);
         LoginResponse login = assertDoesNotThrow(() -> sessions.login(USERNAME, PASSWORD), "正确凭据应建立会话");
+        verify(mapper).recordLogin(USER_ID, "SUCCESS");
         assertThat(login.getTokenType()).isEqualTo("Bearer");
         assertThat(login.getExpiresAt()).isEqualTo(EXPIRES_AT);
         assertSession(login.getSession(), "DATA_ANALYST", 101L);
@@ -112,7 +113,7 @@ class SessionServiceTest {
     }
 
     // Implements: [REQ-01] [AC-25] invalid credentials do not yield a session or reveal identity.
-    @ParameterizedTest(name = "AC-25 凭据失败 {0} 返回相同认证错误")
+    @ParameterizedTest(name = "AC-10/AC-25 凭据失败 {0} 返回相同认证错误")
     @CsvSource({"错误密码,ACTIVE", "未知账号,MISSING", "停用账号,DISABLED"})
     void invalidCredentialsHaveTheSameFailure(String scenario, String status) {
         Optional<UserAccount> account = "MISSING".equals(status) ? Optional.empty() : Optional.of(account(status));
@@ -122,6 +123,7 @@ class SessionServiceTest {
         assertThatThrownBy(() -> serviceAt(ISSUED_AT).login(USERNAME, password))
                 .isInstanceOf(BadCredentialsException.class).hasMessage("Invalid credentials");
         verify(mapper).findAccountByUsername(USERNAME);
+        if (account.isPresent()) verify(mapper).recordLogin(USER_ID, "DENIED");
         verifyNoMoreInteractions(mapper);
     }
 

@@ -22,10 +22,22 @@ public class AccessManagementController {
         return service.accounts(SessionSecurity.bearerToken(request),scope);
     }
 
+    @PostMapping("/accounts")
+    public AccessManagementService.Account create(@PathVariable long scope, @RequestBody AccessManagementService.NewAccount input,
+            HttpServletRequest request) throws JsonProcessingException {
+        return service.create(SessionSecurity.bearerToken(request),scope,input);
+    }
+
     @PutMapping("/accounts/{target}")
     public AccessManagementService.Account replace(@PathVariable long scope, @PathVariable long target,
             @RequestBody AccessManagementService.Change change, HttpServletRequest request) throws JsonProcessingException {
         return service.replace(SessionSecurity.bearerToken(request),scope,target,change);
+    }
+
+    @GetMapping("/login-audit")
+    public List<Map<String,Object>> loginAudit(@PathVariable long scope,
+            @RequestParam(defaultValue="9223372036854775807") long beforeId,HttpServletRequest request) {
+        return service.loginAudit(SessionSecurity.bearerToken(request),scope,beforeId);
     }
 
     @GetMapping("/audit")

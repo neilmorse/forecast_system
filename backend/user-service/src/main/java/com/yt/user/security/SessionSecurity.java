@@ -37,8 +37,8 @@ public class SessionSecurity {
                 .authorizeRequests(requests -> requests
                         .requestMatchers(request -> request.getDispatcherType() == DispatcherType.ERROR).permitAll()
                         .antMatchers(HttpMethod.GET, "/actuator/health/liveness", "/actuator/health/readiness").permitAll()
-                        .antMatchers(HttpMethod.POST, "/api/session").permitAll()
-                        .antMatchers(HttpMethod.GET, "/api/scopes/*/access/accounts", "/api/scopes/*/access/audit").permitAll()
+                        .antMatchers(HttpMethod.POST, "/api/session", "/api/scopes/*/access/accounts").permitAll()
+                        .antMatchers(HttpMethod.GET, "/api/scopes/*/access/accounts", "/api/scopes/*/access/audit", "/api/scopes/*/access/login-audit").permitAll()
                         .antMatchers(HttpMethod.PUT, "/api/scopes/*/access/accounts/*").permitAll()
                         .antMatchers(HttpMethod.GET, "/api/session").permitAll()
                         .antMatchers(HttpMethod.DELETE, "/api/session").permitAll()

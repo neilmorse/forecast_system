@@ -59,4 +59,8 @@
         FROM user_account account
         WHERE account.id = #{userId} AND account.status = 'ACTIVE'
     </insert>
+    <insert id="recordLogin">
+        INSERT INTO login_audit (scope_id, user_id, outcome, occurred_at)
+        SELECT scope_id, user_id, #{outcome}, UTC_TIMESTAMP(6) FROM scope_grant WHERE user_id=#{userId}
+    </insert>
 </mapper>

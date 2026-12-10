@@ -45,14 +45,16 @@ public class SessionService {
         Optional<UserAccount> account = mapper.findAccountByUsername(username);
         String hash = account.map(value -> Objects.requireNonNull(value.getPasswordHash(), "Missing account password hash"))
                 .orElse(unknownAccountHash);
-        if (!passwords.matches(password, hash)) {
+        if (!passwords.matches(password, hash) || !account.isPresent() || !ACTIVE.equals(account.get().getStatus())) {
+            account.ifPresent(value -> mapper.recordLogin(value.getId(), "DENIED"));
             throw invalidCredentials();
         }
-        long userId = account.filter(value -> ACTIVE.equals(value.getStatus())).orElseThrow(SessionService::invalidCredentials)
-                .getId();
+        long userId = account.get().getId();
         UserAccess current = mapper.findUserAccessBySubject(userId).filter(SessionService::hasCurrentAccess)
                 .orElseThrow(SessionService::invalidCredentials);
-        return new LoginResponse(tokens.issue(userId), new SessionView(current));
+        LoginResponse response = new LoginResponse(tokens.issue(userId), new SessionView(current));
+        mapper.recordLogin(userId, "SUCCESS");
+        return response;
     }
 
     // Implements: [REQ-01] [AC-25] query the current grants using the verified token's identity.

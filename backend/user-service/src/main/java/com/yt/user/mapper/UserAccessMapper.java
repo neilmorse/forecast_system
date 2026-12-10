@@ -16,6 +16,8 @@ public interface UserAccessMapper {
 
     Optional<UserAccess> findUserAccessByToken(@Param("userId") long userId, @Param("tokenId") byte[] tokenId);
 
+    int recordLogin(@Param("userId") long userId, @Param("outcome") String outcome);
+
     int insertRevokedToken(@Param("userId") long userId, @Param("tokenId") byte[] tokenId,
                            @Param("expiresAtUtc") LocalDateTime expiresAtUtc);
 
